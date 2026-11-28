@@ -9,8 +9,13 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
 import { FontLoader } from 'three/addons/loaders/FontLoader.js';
+import { createPost } from './scenes.js';
 
 /* ───────── утилиты ───────── */
+function toStd(m) {
+  if (!m || !m.isMeshPhysicalMaterial || m.clearcoat > 0) return m;
+  const n = new THREE.MeshStandardMaterial(); THREE.MeshStandardMaterial.prototype.copy.call(n, m); n.name = m.name; return n;
+}
 const CFG = window.CFG;
 const $ = s => document.querySelector(s);
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -59,6 +64,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x000000);
 scene.fog = new THREE.FogExp2(0x000000, 0.032);
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.01, 300);
+camera.layers.enable(1);
 scene.add(camera);
 
 const composer = new EffectComposer(renderer);
@@ -67,6 +73,8 @@ const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 let useBloom = true;
+function fitBloom() { bloom.setSize(Math.round(innerWidth * renderer.getPixelRatio() * 0.5), Math.round(innerHeight * renderer.getPixelRatio() * 0.5)); }
+fitBloom();
 
 /* студийное окружение: полосы света → отражения на кузове и хроме */
 function makeEnv() {
@@ -96,14 +104,14 @@ const rimB = new THREE.PointLight(0x3de1ff, 5, 12, 2); rimB.position.set(4.5, 1.
 
 /* пол: тёмный глянец + свечение под машиной */
 const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 64), new THREE.MeshStandardMaterial({ color: 0x040405, roughness: 0.62, metalness: 0.0, envMap: ENV, envMapIntensity: 0.07, transparent: true, opacity: 0.86 }));
-floor.rotation.x = -Math.PI / 2; scene.add(floor);
+floor.rotation.x = -Math.PI / 2; scene.add(floor); floor.layers.set(1);
 function radialTex(stops) {
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
   const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128); stops.forEach(([o, col]) => gr.addColorStop(o, col));
   g.fillStyle = gr; g.fillRect(0, 0, 256, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 const pool = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshBasicMaterial({ map: radialTex([[0, 'rgba(255,255,255,.10)'], [.5, 'rgba(255,255,255,.03)'], [1, 'rgba(0,0,0,0)']]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-pool.rotation.x = -Math.PI / 2; pool.position.y = 0.002; scene.add(pool);
+pool.rotation.x = -Math.PI / 2; pool.position.y = 0.002; scene.add(pool); pool.layers.set(1);
 
 /* студия: световые панели, зеркальный пол, хромированная «19» */
 const bars = [];
@@ -116,12 +124,15 @@ const _floorFix = () => { if (!mirror) { floor.material.transparent = false; flo
 const LOWQ = IS_MOBILE && (navigator.hardwareConcurrency || 4) <= 4;
 let mirror = null, mirrorOK = !LOWQ;
 if (mirrorOK) {
-  mirror = new Reflector(new THREE.CircleGeometry(40, 64), { textureWidth: Math.round(innerWidth * DPR * 0.5), textureHeight: Math.round(innerHeight * DPR * 0.5), color: 0x8c8c8c, clipBias: 0.003 });
+  mirror = new Reflector(new THREE.CircleGeometry(40, 64), { textureWidth: Math.round(innerWidth * DPR * 0.36), textureHeight: Math.round(innerHeight * DPR * 0.36), color: 0x8c8c8c, clipBias: 0.003 });
+  mirror.camera.layers.set(0); mirror.camera.layers.enable(2);
   mirror.rotation.x = -Math.PI / 2; mirror.position.y = -0.003; scene.add(mirror);
 }
 _floorFix();
 let monument = null;
+let FONT = null;
 new FontLoader().load('lib/fonts/helvetiker_19.json', font => {
+  FONT = font;
   const g = new TextGeometry(String(CFG.AGE), { font, size: 3.1, depth: 0.5, curveSegments: 10, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.035, bevelSegments: 4 });
   g.computeBoundingBox(); const bb = g.boundingBox; g.translate(-(bb.max.x + bb.min.x) / 2, -bb.min.y, -(bb.max.z + bb.min.z) / 2);
   monument = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.16, envMap: ENV, envMapIntensity: 0 }));
@@ -137,13 +148,16 @@ let carLoaded = false;
 
 // фары: свечения + прожекторы
 const head = { glow: [], spots: [], k: 0 };
+const beamTex = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
+  for (let x = 0; x < 256; x++) { const t = x / 255, w = 10 + t * 54, a = Math.pow(1 - t, 1.6) * 0.9; const gr = g.createLinearGradient(0, 64 - w, 0, 64 + w); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.5, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(x, 64 - w, 1, w * 2); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 function addHeadlights() {
   const tex = radialTex([[0, 'rgba(255,255,255,1)'], [.25, 'rgba(220,235,255,.7)'], [1, 'rgba(0,0,0,0)']]);
   for (const z of [-0.62, 0.62]) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xdde8ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
     s.position.set(1.98, 0.69, z * 1.06); s.scale.setScalar(0.34); carSpin.add(s); head.glow.push(s);
-    const sp = new THREE.SpotLight(0xdde8ff, 0, 22, 0.32, 0.6, 1.2); sp.position.set(2.0, 0.7, z); sp.target.position.set(14, 0, z * 2.2);
-    carSpin.add(sp, sp.target); head.spots.push(sp);
+    const beam = new THREE.Mesh(new THREE.PlaneGeometry(7, 2.6), new THREE.MeshBasicMaterial({ map: beamTex, color: 0xdde8ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+    beam.rotation.x = -Math.PI / 2; beam.rotation.z = -z * 0.12; beam.position.set(2.15 + 3.5, 0.012, z * 1.25); carSpin.add(beam); head.spots.push(beam);
   }
 }
 addHeadlights();
@@ -172,7 +186,7 @@ function setHead(k) {
   head.k = k;
   _hf.set(1, 0, 0).transformDirection(carSpin.matrixWorld); _hc.copy(camera.position).normalize();
   const face = clamp(_hf.dot(_hc) * 2.2 + 0.35);
-  head.glow.forEach(s => s.material.opacity = k * face); head.spots.forEach(s => s.intensity = 5 * k);
+  head.glow.forEach(s => s.material.opacity = k * face); head.spots.forEach(s => s.material.opacity = 0.32 * k);
 }
 
 function placeholderCar() {
@@ -196,7 +210,8 @@ function setupCar(obj) {
   obj.position.x -= c.x; obj.position.z -= c.z; obj.position.y -= box.min.y;
   obj.traverse(o => {
     if (!o.isMesh) return;
-    o.frustumCulled = true;
+    o.frustumCulled = true; o.userData.car = true;
+    if (Array.isArray(o.material)) o.material = o.material.map(toStd); else o.material = toStd(o.material);
     (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => {
       if (!m) return;
       if (m.isMeshStandardMaterial) { m.envMap = ENV; m.envMapIntensity = 1.2; carMats.push(m); }
@@ -206,6 +221,26 @@ function setupCar(obj) {
   carSpin.add(obj);
 }
 const loader = new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+// упрощённая копия машины — только для отражения в зеркальном полу (слой 2), основная — слой 1
+const LAYER_CAR = 1, LAYER_REFL = 2;
+function loadReflCar() {
+  return new Promise(res => {
+    loader.load('models/porsche_lo.glb', g => {
+      const obj = g.scene; obj.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(obj), size = box.getSize(V(0, 0, 0));
+      if (size.z > size.x) obj.rotation.y = Math.PI / 2;
+      obj.rotation.y += CFG.CAR.yaw || 0; obj.updateMatrixWorld(true); box.setFromObject(obj); box.getSize(size);
+      obj.scale.multiplyScalar(4.53 / size.x); obj.updateMatrixWorld(true); box.setFromObject(obj);
+      const c = box.getCenter(V(0, 0, 0)); obj.position.x -= c.x; obj.position.z -= c.z; obj.position.y -= box.min.y;
+      obj.traverse(o => { if (!o.isMesh) return; o.layers.set(LAYER_REFL); const ms = Array.isArray(o.material) ? o.material : [o.material];
+        o.material = Array.isArray(o.material) ? ms.map(toStd) : toStd(o.material);
+        (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.envMap = ENV; m.envMapIntensity = 1.2; carMats.push(m); if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = 0.28; m.depthWrite = false; } }); });
+      carSpin.add(obj);
+      carSpin.traverse(o => { if (o.isMesh && o.layers.mask === 1 && o.userData.car) o.layers.set(LAYER_CAR); });
+      res(true);
+    }, undefined, () => res(false));
+  });
+}
 function loadCar(onProgress) {
   return new Promise(res => {
     loader.load(CFG.CAR.url, g => { setupCar(g.scene); carLoaded = true; res(true); },
@@ -350,10 +385,13 @@ const Wallet = (() => {
       g.fillStyle = 'rgba(255,255,255,.8)'; g.font = `500 23px ${F}`; g.fillText(`С днём рождения, ${CFG.NAME}! 🎂`, 120, y + 112);
     }
   }
+  let lastDraw = 0;
   function draw(st) {
     const key = [st.mode, st.cnt.toFixed(3), st.notif.toFixed(3), st.unlock.toFixed(3)].join('|');
-    if (key === last && !(st.cnt > 0 && st.cnt < 1)) return;
-    last = key;
+    const counting = st.cnt > 0 && st.cnt < 1, tNow = performance.now();
+    if (key === last && !counting) return;
+    if (counting && key.split('|')[0] === last.split('|')[0] && tNow - lastDraw < 50) return;   // перерисовка экрана не чаще 20 раз в секунду
+    last = key; lastDraw = tNow;
     g.clearRect(0, 0, W, H);
     if (st.unlock < 1) { lock(); }
     if (st.unlock > 0) { g.save(); g.globalAlpha = st.unlock; g.translate(0, (1 - easeOut(st.unlock)) * 120); wallet(st.cnt, st.notif); g.restore(); }
@@ -373,7 +411,7 @@ function makePhone() {
   const bump = new THREE.Mesh(new RoundedBoxGeometry(0.03, 0.03, 0.002, 2, 0.006), body.material); bump.position.set(-0.0185, 0.056, -0.0048); grp.add(bump);
   const lensMat = new THREE.MeshStandardMaterial({ color: 0x050505, metalness: 0.5, roughness: 0.05 });
   for (const [x, y] of [[-0.0255, 0.0635], [-0.0255, 0.0485], [-0.0115, 0.056]]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.0052, 0.0052, 0.003, 20), lensMat); l.rotation.x = Math.PI / 2; l.position.set(x, y, -0.0062); grp.add(l); }
-  const light = new THREE.PointLight(0xa8c8ff, 0, 0.9, 2); light.position.set(0, 0, 0.05); grp.add(light);
+  const light = { intensity: 0 };
   return { grp, scrMat, light };
 }
 
@@ -419,8 +457,8 @@ const Watch = (() => {
   const hS = new THREE.Mesh(hand(0.016, 0.00045, 0.0045, 0.00015), handMat); hS.position.z = 0.0011; grp.add(hS);
   const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0009, 0.0009, 0.0005, 20), goldB); cap.rotation.x = Math.PI / 2; cap.position.z = 0.0014; grp.add(cap);
   const glass = new THREE.Mesh(new THREE.CircleGeometry(0.0182, 96), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, roughness: 0, metalness: 0, envMap: ENV, envMapIntensity: 2, depthWrite: false })); glass.position.z = 0.0024; grp.add(glass);
-  const light = new THREE.SpotLight(0xfff2dd, 0, 2, 0.5, 0.6, 1.5);
-  const wm = []; grp.traverse(o => { if (o.material && o.material.envMapIntensity !== undefined) wm.push([o.material, o.material.envMapIntensity]); }); light.position.copy(W0).add(V(0.12, 0.2, 0.25)); light.target.position.copy(W0); scene.add(light, light.target);
+  const light = { intensity: 0 };
+  const wm = []; grp.traverse(o => { if (o.material && o.material.envMapIntensity !== undefined) wm.push([o.material, o.material.envMapIntensity]); }); 
   function set(t) {                                   // t — секунды интро
     const s = t < 6 ? 54 + Math.floor(t) + clamp((t - Math.floor(t)) * 9) : 60;
     const sec = s / 60, min = (59 + s / 60) / 60, hr = (11 + 59 / 60 + s / 3600) / 12;
@@ -486,7 +524,7 @@ const Watch = (() => {
           const goldC = new THREE.Color(0xffcf73);
           model.traverse(o => {
             if (!o.isMesh) return; o.frustumCulled = false;
-            const m = o.material; m.envMap = ENV; m.envMapIntensity = 0.62;
+            o.material = toStd(o.material); const m = o.material; m.envMap = ENV; m.envMapIntensity = 0.62;
             if (/silver|metal|logo_2$/.test(m.name)) { m.color.copy(goldC); m.metalness = 1; m.roughness = Math.max(m.roughness, 0.2); }
             if (/glass/.test(m.name)) { m.envMapIntensity = 0.5; m.depthWrite = false; }
             wm.push([m, m.envMapIntensity]);
@@ -506,7 +544,7 @@ const Watch = (() => {
       }, undefined, () => res());
     });
   }
-  return { set, grp, load };
+  return { set, grp, load, light };
 })();
 
 /* ───────── водительское место: руки, руль, телефон ───────── */
@@ -564,7 +602,7 @@ function billTex() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t;
 }
 const billMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.4, 0.175, 6, 1), new THREE.MeshStandardMaterial({ map: billTex(), side: THREE.DoubleSide, roughness: 0.75, metalness: 0, envMap: ENV, envMapIntensity: 0.5, emissive: 0x0b2a18, emissiveIntensity: 0.4 }), BILLS);
-billMesh.frustumCulled = false; camera.add(billMesh); billMesh.visible = false;
+billMesh.frustumCulled = false; camera.add(billMesh); billMesh.visible = false; billMesh.layers.set(1);
 const billData = Array.from({ length: BILLS }, () => ({ x: (Math.random() - .5) * 3.4, y: 2.4 + Math.random() * 7, z: -2.8 - Math.random() * 2.6, vy: .35 + Math.random() * .45, ph: Math.random() * 6.28, sp: 1 + Math.random() * 2, rz: Math.random() * 6 }));
 let burst = 0;
 const coinMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.11, 0.016, 32), new THREE.MeshStandardMaterial({ color: 0xffc94a, metalness: 1, roughness: 0.22, envMapIntensity: 1.8 }), COINS);
@@ -665,7 +703,8 @@ const Engine = (() => {
   function kaching() { noise('highpass', 3000, 0.18, 0.05); tone('triangle', 2637, 0.1, 0.7, 0.06); tone('sine', 3520, 0.08, 0.8, 0.09); tone('sine', 5274, 0.05, 0.6, 0.12); }
   function toggle() { if (!ready) return; on = !on; master.gain.setTargetAtTime(on && t0 >= 0 ? 0.42 : 0, ctx.currentTime, 0.1); fx.gain.setTargetAtTime(on ? 0.8 : 0, ctx.currentTime, 0.05); $('#snd').textContent = on ? '♪ ЗВУК: ВКЛ' : '♪ ЗВУК: ВЫКЛ'; }
   function fade(k) { if (ready && on && t0 >= 0) master.gain.setTargetAtTime(0.42 * k, ctx.currentTime, 0.2); }
-  return { init, engineOn, update, rev, tick, chime, clunk, kaching, toggle, fade };
+  const audio = () => (ready && t0 >= 0 ? { ctx, out: fx, nbuf } : null);
+  return { init, engineOn, update, rev, tick, chime, clunk, kaching, toggle, fade, tone, noise, audio };
 })();
 $('#snd').onclick = Engine.toggle;
 
@@ -680,9 +719,16 @@ $('#fSign').textContent = CFG.SIGN; $('#credits').innerHTML = CFG.CREDITS;
 const vis = (el, k, dy = 10) => { el.style.opacity = k.toFixed(3); el.style.transform = `translateY(${((1 - k) * dy).toFixed(1)}px)` + (el === O.slogan ? ' translateY(-50%)' : ''); };
 const band = (p, a, b, f = 0.025) => Math.min(range(p, a, a + f), 1 - range(p, b - f, b));
 
+/* ───────── сцены после Порше ───────── */
+let rainUntil = -1;
+const Post = createPost({ THREE, scene, ENV, RoundedBoxGeometry, TextGeometry, Engine, haptic, billCanvas: billMesh.material.map.image, lights: { key, a: rimA, b: rimB }, getFont: () => FONT, NAME: CFG.NAME,
+  rain: () => { burst = 1; rainUntil = clock.elapsedTime + 7; } });
+const CAR_END = 0.57;   // доля ленты под историю с Порше, остальное — четыре сцены
+const veilEl = $('#veil');
+
 /* ───────── управление: скролл и перетаскивание машины ───────── */
 const track = $('#track');
-let pT = 0, p = 0, lastScroll = scrollY, scrollVel = 0;
+let pT = 0, PP = 0, p = 0, q = 0, post = false, lastScroll = scrollY, scrollVel = 0;
 function readScroll() { const max = track.offsetHeight - innerHeight; pT = clamp(scrollY / Math.max(1, max)); }
 addEventListener('scroll', readScroll, { passive: true });
 let spin = 0, spinVel = 0.35, drag = null;
@@ -691,13 +737,14 @@ canvas.addEventListener('pointerdown', e => { tapStart = { x: e.clientX, y: e.cl
 addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag.x; drag.x = e.clientX; spin += dx * 0.008; spinVel = dx * 0.4; });
 addEventListener('pointerup', e => {
   drag = null;
-  if (tapStart && introDone && p < 0.12 && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) < 8) {
+  if (tapStart && post && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) < 8) Post.tap();
+  else if (tapStart && introDone && p < 0.12 && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) < 8) {
     const r = canvas.getBoundingClientRect(); tapRay.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height * 2 - 1)), camera);
     if (tapRay.intersectObject(carSpin, true).length) { Engine.rev(); head.flash = 1; haptic('heavy'); }
   }
   tapStart = null;
 });
-const tapRay = new THREE.Raycaster();
+const tapRay = new THREE.Raycaster(); tapRay.layers.enableAll();
 
 /* ───────── финал ───────── */
 let typed = false;
@@ -709,24 +756,27 @@ new IntersectionObserver(es => es.forEach(e => {
     (function step() { el.textContent = txt.slice(0, ++i); if (i < txt.length) setTimeout(step, txt[i - 1] === '\n' ? 260 : 26); })();
   }
 }), { threshold: 0.25 }).observe($('#final'));
-$('#again').onclick = () => { scrollTo({ top: 0, behavior: 'smooth' }); };
-$('#pen').onclick = () => {
-  const b = $('#pen'); if (b.dataset.done) return; b.dataset.done = 1;
-  burst = 1; haptic('success'); Engine.rev && Engine.rev();
-  b.textContent = 'СДЕЛКА ЗАКРЫТА ✓'; b.classList.add('done');
-  const r = $('#penRes'); r.textContent = CFG.PEN_RESULT; r.style.opacity = 1;
-};
+
 
 /* ───────── главный цикл ───────── */
 let started = false, clock = new THREE.Clock(), fpsT = 0, fpsN = 0, slowStreak = 0, flags = {};
-let introStart = 0, introT = -1, introDone = false, lastTick = -1;
+let introStart = 0, introT = -1, introDone = false, lastTick = -1, keyOnWatch = false, lastFrameT = 0;
 const st = { mode: 'lock', cnt: 0, notif: 0, unlock: 0 };
-function frame() {
+if (DEBUG) renderer.info.autoReset = false;
+function frame(nowMs) {
   requestAnimationFrame(frame);
+  if (nowMs - lastFrameT < 15.5) return; lastFrameT = nowMs;
+  if (DEBUG) { window.__info = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, progs: renderer.info.programs.length, tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries }; renderer.info.reset(); }
   const dt = Math.min(clock.getDelta(), 0.05), time = clock.elapsedTime;
   // сюжет не обгоняет зрителя: даже при резком свайпе идёт со своей скоростью
-  const vmax = (p > 0.38 && p < 0.84) ? 0.034 : 0.055;
-  p += clamp((pT - p) * (1 - Math.exp(-dt * 2.4)), -vmax * dt * 1.6, vmax * dt);
+  const vmax = PP < CAR_END ? ((p > 0.38 && p < 0.84) ? 0.034 : 0.055) * CAR_END : 0.021;
+  PP += clamp((pT - PP) * (1 - Math.exp(-dt * 2.4)), -vmax * dt * 1.6, vmax * dt);
+  p = clamp(PP / CAR_END); q = clamp((PP - CAR_END) / (1 - CAR_END));
+  const wasPost = post; post = PP > CAR_END;
+  if (wasPost && !post) Post.leave();
+  // чёрная шторка на стыках сцен
+  let vl = 0; for (let k = 0; k < 4; k++) { const b = CAR_END + k * (1 - CAR_END) / 4; vl = Math.max(vl, clamp((0.009 - Math.abs(PP - b)) / 0.005)); }
+  veilEl.style.opacity = vl.toFixed(3);
   const portrait = clamp((1 - camera.aspect) / 0.55);
 
   // вращение в начале и плавная остановка
@@ -764,8 +814,11 @@ function frame() {
   }
   const bob = range(p, 0.42, 0.46) * (1 - range(p, 0.78, 0.82));
   c.pos.y += Math.sin(time * 1.7) * 0.002 * bob; c.pos.z += Math.sin(time * 1.1) * 0.0015 * bob;
-  camera.position.copy(c.pos); camera.lookAt(c.tgt);
-  if (Math.abs(camera.fov - c.fov) > 0.01) { camera.fov = c.fov; camera.updateProjectionMatrix(); }
+  if (post) Post.update(q, dt, time, portrait, camera);
+  else {
+    camera.position.copy(c.pos); camera.lookAt(c.tgt);
+    if (Math.abs(camera.fov - c.fov) > 0.01) { camera.fov = c.fov; camera.updateProjectionMatrix(); }
+  }
 
   // фары
   if (started) setHead(Math.max(head.flash || 0, 0.85 + Math.sin(time * 60) * 0.02 * (head.flash || 0)));
@@ -774,11 +827,18 @@ function frame() {
   // салон
   const inside = p > 0.35 && p < 0.84;
   const ins = range(p, 0.33, 0.40) * (1 - range(p, 0.80, 0.86));
-  key.intensity = lerp(90, 6, ins) * reveal; rimA.intensity = rimB.intensity = lerp(5, 0.6, ins) * reveal;
+  const watchLit = started && !introDone && introT < 7.2;
+  if (watchLit !== keyOnWatch) {
+    keyOnWatch = watchLit;
+    if (watchLit) { key.position.copy(W0).add(V(0.12, 0.2, 0.25)); key.target.position.copy(W0); key.distance = 2; key.angle = 0.5; key.penumbra = 0.6; key.decay = 1.5; }
+    else { key.position.set(2.5, 8, 3.5); key.target.position.set(0, 0.4, 0); key.distance = 40; key.angle = 0.55; key.penumbra = 0.7; key.decay = 1.6; }
+  }
+  if (watchLit) { key.intensity = Watch.light.intensity; rimA.intensity = rimB.intensity = 0; }
+  else if (!post) { key.intensity = lerp(90, 6, ins) * reveal; rimA.intensity = rimB.intensity = lerp(5, 0.6, ins) * reveal; }
   carMats.forEach(m => m.envMapIntensity = Math.max(0.03, lerp(1.2, 0.28, ins) * reveal));
   if (monument) monument.material.envMapIntensity = 2.4 * reveal;
   pool.material.opacity = reveal;
-  if (mirror) mirror.visible = mirrorOK && introDone && !inside;
+  if (mirror) mirror.visible = mirrorOK && introDone && !inside && !post;
   rig.visible = inside;
   if (inside) {
     // левая рука на руле
@@ -817,7 +877,7 @@ function frame() {
     wGeo.attributes.position.needsUpdate = true;
   }
   Engine.update(950 + Math.min(5200, scrollVel * 2.2) + wk * 3500);
-  Engine.fade(1 - range(p, 0.92, 1) * 0.7);
+  Engine.fade(post ? 0 : 1 - range(p, 0.92, 1) * 0.7);
 
   // надписи
 
@@ -830,7 +890,7 @@ function frame() {
   if (!flags.slogan && sp > 0.6) { flags.slogan = 1; haptic('heavy'); }
 
   // монеты
-  billMesh.visible = coinsOn || p > 0.97; coinMesh.visible = false;
+  billMesh.visible = coinsOn || (p > 0.97 && !post) || time < rainUntil; coinMesh.visible = false;
   if (billMesh.visible) {
     const sp = 1 + burst * 2.2; burst = Math.max(0, burst - dt * 0.35);
     billData.forEach((d, i) => {
@@ -857,14 +917,25 @@ function frame() {
   if (fpsT > 2) {
     const fps = fpsN / fpsT; fpsT = 0; fpsN = 0;
     if (DEBUG) { const f = $('#fps'); f.style.display = 'block'; f.textContent = `${fps.toFixed(0)} fps · dpr ${DPR} · bloom ${useBloom} · p ${p.toFixed(3)}`; }
-    if (introDone && fps < 32) { slowStreak++; if (slowStreak >= 2) { slowStreak = 0; if (mirrorOK && mirror) { mirrorOK = false; mirror.visible = false; floor.material.opacity = 1; floor.material.transparent = false; } else if (useBloom) useBloom = false; else if (DPR > 1) { DPR = Math.max(1, DPR - 0.25); renderer.setPixelRatio(DPR); composer.setPixelRatio(DPR); } } } else slowStreak = 0;
+    if (introDone && fps < 34 && !Q.includes('hq')) { slowStreak++; if (slowStreak >= 2) { slowStreak = 0; degrade(); } } else slowStreak = 0;
   }
 }
 
+let qLevel = 0;
+function degrade() {
+  qLevel++;
+  const setDpr = d => { DPR = d; renderer.setPixelRatio(DPR); composer.setPixelRatio(DPR); fitBloom(); if (mirror) mirror.getRenderTarget().setSize(Math.round(innerWidth * DPR * 0.36), Math.round(innerHeight * DPR * 0.36)); };
+  if (DPR > 1.25) setDpr(1.25);
+  else if (mirrorOK && mirror) { mirrorOK = false; mirror.visible = false; floor.material.opacity = 1; floor.material.transparent = false; }
+  else if (DPR > 1) setDpr(1);
+  else if (useBloom) useBloom = false;
+  else if (DPR > 0.8) setDpr(0.8);
+}
 function resize() {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight);
-  if (mirror) mirror.getRenderTarget().setSize(Math.round(innerWidth * DPR * 0.5), Math.round(innerHeight * DPR * 0.5));
+  if (mirror) mirror.getRenderTarget().setSize(Math.round(innerWidth * DPR * 0.36), Math.round(innerHeight * DPR * 0.36));
+  fitBloom();
   readScroll();
 }
 addEventListener('resize', resize);
@@ -887,8 +958,15 @@ function gate() {
   } else show('s-start');
 }
 gate();
-Promise.all([loadCar(k => { $('#load').textContent = `ЗАГРУЗКА ${Math.round(k * 100)}%`; }), Watch.load(CFG.WATCH || 'models/watch.glb')]).then(() => {
+Promise.all([loadCar(k => { $('#load').textContent = `ЗАГРУЗКА ${Math.round(k * 100)}%`; }).then(ok => ok && mirror ? loadReflCar() : false), Watch.load(CFG.WATCH || 'models/watch.glb')]).then(() => {
+  const wv = Watch.grp.visible, rv = rig.visible, mv = mirror && mirror.visible;
+  Watch.grp.visible = true; rig.visible = true; if (mirror) mirror.visible = true; Post.showAll(true);
+  // варианты шейдеров: для экрана, для буфера блума и для отражения
   renderer.compile(scene, camera);
+  renderer.setRenderTarget(composer.readBuffer); renderer.compile(scene, camera);
+  if (mirror) { renderer.setRenderTarget(mirror.getRenderTarget()); renderer.compile(scene, mirror.camera); }
+  renderer.setRenderTarget(null);
+  Post.showAll(false); Watch.grp.visible = wv; rig.visible = rv; if (mirror) mirror.visible = mv;
   $('#load').textContent = 'ГОТОВО';
   const b = $('#engine'); b.disabled = false; b.classList.add('ready');
 });
@@ -902,7 +980,7 @@ $('#engine').onclick = () => {
 };
 $('#skip').onclick = () => { if (!introDone) introStart = performance.now() - 7150; };
 requestAnimationFrame(frame);
-const ray = new THREE.Raycaster();
+const ray = new THREE.Raycaster(); ray.layers.enableAll();
 function pick(x, y) { ray.setFromCamera(new THREE.Vector2(x, y), camera); const h = ray.intersectObject(carSpin, true)[0]; if (!h) return null; const l = rig.worldToLocal(h.point.clone()); return [+l.x.toFixed(3), +l.y.toFixed(3), +l.z.toFixed(3), h.object.name.slice(0, 40)]; }
 window.__THREE = THREE;
-window.__dbg = { pick, HP, skipIntro: () => { introStart = performance.now() - 20000; }, setP: v => { pT = p = v; }, camera, scene, carSpin, rig, handL, handR, EYE, FWD, placeRig, phone };
+window.__dbg = { renderer, pick, HP, skipIntro: () => { introStart = performance.now() - 20000; }, setP: v => { pT = PP = p = v * CAR_END; }, go: v => { const max = track.offsetHeight - innerHeight; scrollTo(0, v * max); pT = PP = v; }, Post, CAR_END, camera, scene, carSpin, rig, handL, handR, EYE, FWD, placeRig, phone };

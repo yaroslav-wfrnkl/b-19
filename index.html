@@ -18,7 +18,7 @@ html,body{background:#000;color:var(--fg);font-family:var(--sans);-webkit-font-s
 body.locked{overflow:hidden;height:100svh}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #gl{position:fixed;inset:0;width:100vw;height:100svh;display:block;z-index:0;touch-action:pan-y}
-#track{position:relative;height:2400svh;z-index:1;pointer-events:none}
+#track{position:relative;height:4200svh;z-index:1;pointer-events:none}
 .ov{position:fixed;left:0;right:0;z-index:5;pointer-events:none;opacity:0;padding:0 22px}
 
 /* ── вход ── */
@@ -88,6 +88,11 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 @keyframes flash{0%{opacity:0}12%{opacity:1}100%{opacity:0}}
 #o-hero .n{display:none}
 #o-hero .nm{font-size:clamp(30px,9vw,60px);font-weight:800;letter-spacing:.06em;margin-top:10px}
+#veil{position:fixed;inset:0;z-index:20;background:#000;opacity:0;pointer-events:none}
+#blow{position:fixed;z-index:35;left:50%;bottom:calc(28px + env(safe-area-inset-bottom,0px));width:66px;height:66px;margin-left:-33px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(255,190,90,.16);border:1px solid rgba(255,210,140,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);opacity:0;transform:scale(.7);pointer-events:none;transition:opacity .4s,transform .4s}
+#blow.on{opacity:1;transform:scale(1);pointer-events:auto;animation:blowp 1.6s ease-in-out infinite}
+#blow.listen{background:rgba(255,120,60,.3);border-color:#ffb070}
+@keyframes blowp{0%,100%{box-shadow:0 0 0 0 rgba(255,190,90,.45)}50%{box-shadow:0 0 0 14px rgba(255,190,90,0)}}
 #snd{position:fixed;z-index:60;top:calc(var(--top) + 10px);right:12px;font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:#888;border:1px solid #2a2a2a;background:rgba(0,0,0,.6);padding:8px 10px;display:none;pointer-events:auto}
 #fps{position:fixed;z-index:99;left:6px;bottom:6px;font:10px var(--mono);color:#0f0;display:none}
 </style>
@@ -109,7 +114,7 @@ window.CFG = {
   GREETING: 'Тут будет поздравление.',
   SIGN: '— твой бро',
   CAR: { url: 'models/porsche.glb', yaw: 0 },
-  CREDITS: '3D-модель автомобиля: <a href="https://sketchfab.com/3d-models/2021-porsche-911-turbo-s-992-b6756fc06654405a839bf14e931e4c83" target="_blank" rel="noopener">«2021 Porsche 911 Turbo S (992)»</a> — Ddiaz Design, лицензия <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>.<br>3D-модель часов: <a href="https://sketchfab.com/3d-models/rolex-datejust-9ad3e4c91e91405d9fc526c8ef496d0e" target="_blank" rel="noopener">«Rolex Datejust»</a> — Yevhen Artamonov, лицензия <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (перекрашена в золото, анимированы стрелки и дата).<br>Сайт некоммерческий, сделан в подарок. Кошелёк и купюры вымышленные.',
+  CREDITS: '3D-модель автомобиля: <a href="https://sketchfab.com/3d-models/2021-porsche-911-turbo-s-992-b6756fc06654405a839bf14e931e4c83" target="_blank" rel="noopener">«2021 Porsche 911 Turbo S (992)»</a> — Ddiaz Design, лицензия <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a> (геометрия упрощена).<br>3D-модель часов: <a href="https://sketchfab.com/3d-models/rolex-datejust-9ad3e4c91e91405d9fc526c8ef496d0e" target="_blank" rel="noopener">«Rolex Datejust»</a> — Yevhen Artamonov, лицензия <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (перекрашена в золото, анимированы стрелки и дата).<br>Сайт некоммерческий, сделан в подарок. Кошелёк и купюры вымышленные.',
 };
 </script>
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
@@ -138,6 +143,8 @@ window.CFG = {
 <div class="ov" id="o-date"><div class="d">06.12.2026</div><div class="t">00:00</div></div>
 <button id="skip">пропустить ›</button>
 <div id="flash"></div>
+<div id="veil"></div>
+<button id="blow" aria-label="Задуть свечи"><svg viewBox="0 0 48 48" width="30" height="30" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><rect x="17" y="6" width="12" height="20" rx="6"/><path d="M11 22a12 12 0 0 0 24 0M23 34v6M17 40h12"/><path d="M38 14c3 0 5 2 5 4s-2 3-4 3M37 25c4 0 7 1.5 7 4s-2 3.5-4 3.5" stroke-opacity=".7"/></svg></button>
 <div class="ov sub" id="o-sub0"></div>
 <div class="ov sub" id="o-sub1"></div>
 <div class="ov" id="o-slogan"><div class="l1" id="sl1"></div><div class="l2" id="sl2"></div></div>
@@ -152,8 +159,6 @@ window.CFG = {
   <div class="age" id="fAge"></div>
   <div class="txt" id="fTxt"></div>
   <div class="sign" id="fSign"></div>
-  <div class="pen-wrap"><div class="pen-q">«Продай мне эту ручку»</div><button class="pen" id="pen">[ ПРОДАТЬ ]</button><div class="pen-res" id="penRes"></div></div>
-  <button class="again" id="again">[ ЕЩЁ РАЗ ]</button>
   <div id="credits"></div>
 </section>
 <button id="snd">♪ ЗВУК: ВКЛ</button>
