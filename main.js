@@ -430,8 +430,75 @@ const Watch = (() => {
     light.intensity = 0.35 * vis; wm.forEach(([m, k]) => m.envMapIntensity = k * vis);
     date.material.color.setScalar(Math.max(0.03, vis)); dial.material.emissiveIntensity = 0.32 * vis; handMat.emissiveIntensity = 0.7 * vis;
     grp.visible = t < 7.25;
+    if (M) {
+      // стрелки модели: углы по часовой от 12, φ0 — как стоят в файле
+      const cw = (mesh, deg) => { mesh.rotation.y = -THREE.MathUtils.degToRad(deg - mesh.userData.a0); };
+      cw(M.hS, sec * 360); cw(M.hM, min * 360); cw(M.hH, hr * 360);
+      const r = easeOut(range(t, 6.0, 6.45));
+      M.dateTex.offset.y = M.dateH * (1 - r); M.dayTex.offset.y = M.dayH * (1 - easeOut(range(t, 6.08, 6.55)));
+    }
   }
-  return { set, grp };
+  // настоящая модель (Sketchfab), если лежит в models/watch.glb; иначе остаются нарисованные часы
+  let M = null;
+  function wheelTex(cx0, cx1, cy0, cy1, now, prev, font) {   // окошко даты/дня: две надписи друг под другом, крутим offset.y
+    const S = 1024, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+    g.fillStyle = '#f6f4ee'; g.fillRect(0, 0, S, S);
+    g.fillStyle = '#0d0d0d'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    const w = (cx1 - cx0) * S, h = (cy1 - cy0) * S, cx = (cx0 + cx1) / 2 * S, cy = (cy0 + cy1) / 2 * S;
+    g.font = font(h); const fit = (txt) => { const m = g.measureText(txt).width; return Math.min(1, w * 0.86 / m); };
+    for (const [txt, y] of [[now, cy], [prev, cy + h]]) { g.save(); g.translate(cx, y); const k = fit(txt); g.scale(k, 1); g.fillText(txt, 0, h * 0.04); g.restore(); }
+    const t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+    return { t, h: cy1 - cy0 };
+  }
+  function load(url) {
+    return new Promise(res => {
+      const ld = new GLTFLoader(); ld.setMeshoptDecoder(MeshoptDecoder);
+      ld.load(url, gl => {
+        try {
+          const model = gl.scene; model.updateMatrixWorld(true);
+          const node = n => model.getObjectByName(n);
+          const hands = { hH: node('arrow_small_3'), hM: node('arrow_medium_4'), hS: node('arrow_big_5') };
+          const pin = node('arrow_cylinder_6'), dialN = node('tablo_2');
+          if (!hands.hH || !hands.hM || !hands.hS || !pin || !dialN) throw new Error('watch: nodes not found');
+          // ориентация: нормаль циферблата (локальный +Y) → +Z группы, «12 часов» (локальный −Z) → +Y группы
+          const mw = dialN.matrixWorld, nrm = V(0, 1, 0).transformDirection(mw), up = V(0, 0, -1).transformDirection(mw), right = V().crossVectors(up, nrm).normalize();
+          const B = new THREE.Matrix4().makeBasis(right, up.clone().crossVectors(nrm, right), nrm);
+          const c = V().setFromMatrixPosition(pin.matrixWorld);
+          const dialMesh = dialN.children[0]; dialMesh.geometry.computeBoundingBox(); const bb = dialMesh.geometry.boundingBox;
+          const rDial = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) / 2 * dialMesh.matrixWorld.getMaxScaleOnAxis();
+          const holder = new THREE.Group(); model.position.copy(c).negate(); holder.add(model);
+          holder.quaternion.setFromRotationMatrix(B).invert(); holder.scale.setScalar(0.0165 / rDial);
+          // стрелки: запоминаем исходный угол по самой дальней от оси вершине
+          for (const k in hands) {
+            const mesh = hands[k].children[0] || hands[k]; const pa = mesh.geometry.attributes.position; let bd = 0, bx = 0, bz = 0;
+            for (let i = 0; i < pa.count; i++) { const x = pa.getX(i), z = pa.getZ(i), d = x * x + z * z; if (d > bd) { bd = d; bx = x; bz = z; } }
+            mesh.userData.a0 = THREE.MathUtils.radToDeg(Math.atan2(bx, -bz)); hands[k] = mesh;
+          }
+          // золото вместо стали, своё окружение
+          const goldC = new THREE.Color(0xffcf73);
+          model.traverse(o => {
+            if (!o.isMesh) return; o.frustumCulled = false;
+            const m = o.material; m.envMap = ENV; m.envMapIntensity = 0.9;
+            if (/silver|metal|logo_2$/.test(m.name)) { m.color.copy(goldC); m.metalness = 1; m.roughness = Math.max(m.roughness, 0.14); }
+            if (/glass/.test(m.name)) { m.envMapIntensity = 0.5; m.depthWrite = false; }
+            wm.push([m, m.envMapIntensity]);
+          });
+          // даты: 05 → 06, день: SATURDAY → SUNDAY
+          const serif = h => `700 ${Math.round(h * 0.82)}px "Times New Roman",Georgia,serif`;
+          const dm = model.getObjectByName('tablo_28_14'), wd = model.getObjectByName('tablo_monday_13');
+          const D = wheelTex(0.182, 0.802, 0.301, 0.699, '06', '05', serif);
+          const Y = wheelTex(0.197, 0.817, 0.414, 0.579, 'SUNDAY', 'SATURDAY', h => `700 ${Math.round(h * 0.7)}px "Times New Roman",Georgia,serif`);
+          if (dm) { const m = dm.children[0].material; m.map = D.t; m.needsUpdate = true; }
+          if (wd) { const m = wd.children[0].material; m.map = Y.t; m.needsUpdate = true; }
+          [...grp.children].forEach(ch => ch.visible = false);
+          grp.add(holder);
+          M = { ...hands, dateTex: D.t, dateH: D.h, dayTex: Y.t, dayH: Y.h };
+        } catch (e) { console.warn(e); }
+        res();
+      }, undefined, () => res());
+    });
+  }
+  return { set, grp, load };
 })();
 
 /* ───────── водительское место: руки, руль, телефон ───────── */
@@ -649,7 +716,9 @@ const st = { mode: 'lock', cnt: 0, notif: 0, unlock: 0 };
 function frame() {
   requestAnimationFrame(frame);
   const dt = Math.min(clock.getDelta(), 0.05), time = clock.elapsedTime;
-  p += (pT - p) * (1 - Math.exp(-dt * 3.2));
+  // сюжет не обгоняет зрителя: даже при резком свайпе идёт со своей скоростью
+  const vmax = (p > 0.38 && p < 0.84) ? 0.034 : 0.055;
+  p += clamp((pT - p) * (1 - Math.exp(-dt * 2.4)), -vmax * dt * 1.6, vmax * dt);
   const portrait = clamp((1 - camera.aspect) / 0.55);
 
   // вращение в начале и плавная остановка
@@ -814,7 +883,7 @@ function gate() {
   } else show('s-start');
 }
 gate();
-loadCar(k => { $('#load').textContent = `ЗАГРУЗКА ${Math.round(k * 100)}%`; }).then(() => {
+Promise.all([loadCar(k => { $('#load').textContent = `ЗАГРУЗКА ${Math.round(k * 100)}%`; }), Watch.load(CFG.WATCH || 'models/watch.glb')]).then(() => {
   renderer.compile(scene, camera);
   $('#load').textContent = 'ГОТОВО';
   const b = $('#engine'); b.disabled = false; b.classList.add('ready');
