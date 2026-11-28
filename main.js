@@ -432,7 +432,7 @@ const Watch = (() => {
     grp.visible = t < 7.25;
     if (M) {
       // стрелки модели: углы по часовой от 12, φ0 — как стоят в файле
-      const cw = (mesh, deg) => { mesh.rotation.y = -THREE.MathUtils.degToRad(deg - mesh.userData.a0); };
+      const cw = (ax, deg) => { ax.rotation.y = -THREE.MathUtils.degToRad(deg - ax.userData.a0); };
       cw(M.hS, sec * 360); cw(M.hM, min * 360); cw(M.hH, hr * 360);
       const r = easeOut(range(t, 6.0, 6.45));
       M.dateTex.offset.y = M.dateH * (1 - r); M.dayTex.offset.y = M.dayH * (1 - easeOut(range(t, 6.08, 6.55)));
@@ -456,40 +456,48 @@ const Watch = (() => {
       ld.load(url, gl => {
         try {
           const model = gl.scene; model.updateMatrixWorld(true);
-          const node = n => model.getObjectByName(n);
-          const hands = { hH: node('arrow_small_3'), hM: node('arrow_medium_4'), hS: node('arrow_big_5') };
-          const pin = node('arrow_cylinder_6'), dialN = node('tablo_2');
+          const node = (...ns) => { for (const n of ns) { const o = model.getObjectByName(n); if (o) return o.isMesh ? o : o.getObjectByProperty('isMesh', true); } return null; };
+          const hands = { hH: node('arrow_small', 'arrow_small_3'), hM: node('arrow_medium', 'arrow_medium_4'), hS: node('arrow_big', 'arrow_big_5') };
+          const pin = node('arrow_cylinder', 'arrow_cylinder_6'), dialN = node('tablo', 'tablo_2');
           if (!hands.hH || !hands.hM || !hands.hS || !pin || !dialN) throw new Error('watch: nodes not found');
+          const wCenter = m => { m.geometry.computeBoundingBox(); return m.geometry.boundingBox.getCenter(V()).applyMatrix4(m.matrixWorld); };
           // ориентация: нормаль циферблата (локальный +Y) → +Z группы, «12 часов» (локальный −Z) → +Y группы
-          const mw = dialN.matrixWorld, nrm = V(0, 1, 0).transformDirection(mw), up = V(0, 0, -1).transformDirection(mw), right = V().crossVectors(up, nrm).normalize();
-          const B = new THREE.Matrix4().makeBasis(right, up.clone().crossVectors(nrm, right), nrm);
-          const c = V().setFromMatrixPosition(pin.matrixWorld);
-          const dialMesh = dialN.children[0]; dialMesh.geometry.computeBoundingBox(); const bb = dialMesh.geometry.boundingBox;
-          const rDial = Math.max(bb.max.x - bb.min.x, bb.max.z - bb.min.z) / 2 * dialMesh.matrixWorld.getMaxScaleOnAxis();
-          const holder = new THREE.Group(); model.position.copy(c).negate(); holder.add(model);
-          holder.quaternion.setFromRotationMatrix(B).invert(); holder.scale.setScalar(0.0165 / rDial);
-          // стрелки: запоминаем исходный угол по самой дальней от оси вершине
+          const mw = dialN.matrixWorld, nrm = V(0, 1, 0).transformDirection(mw), up0 = V(0, 0, -1).transformDirection(mw), right = V().crossVectors(up0, nrm).normalize();
+          const up = V().crossVectors(nrm, right);
+          const B = new THREE.Matrix4().makeBasis(right, up, nrm);
+          const c = wCenter(pin);
+          const bb = dialN.geometry.boundingBox || (dialN.geometry.computeBoundingBox(), dialN.geometry.boundingBox);
+          const sz = bb.getSize(V()).multiplyScalar(dialN.matrixWorld.getMaxScaleOnAxis());
+          const rDial = Math.max(sz.x, sz.y, sz.z) / 2;
+          // стрелки: каждую сажаем на свою ось по центру циферблата (после сжатия у мешей смещён ноль)
+          const qDial = new THREE.Quaternion().setFromRotationMatrix(B);
+          // у оси стрелки локальный Y смотрит по нормали циферблата, вокруг него и крутим
+          const qAxis = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, nrm, up.clone().negate()));
+          const pa = new THREE.Vector3();
           for (const k in hands) {
-            const mesh = hands[k].children[0] || hands[k]; const pa = mesh.geometry.attributes.position; let bd = 0, bx = 0, bz = 0;
-            for (let i = 0; i < pa.count; i++) { const x = pa.getX(i), z = pa.getZ(i), d = x * x + z * z; if (d > bd) { bd = d; bx = x; bz = z; } }
-            mesh.userData.a0 = THREE.MathUtils.radToDeg(Math.atan2(bx, -bz)); hands[k] = mesh;
+            const mesh = hands[k], P = mesh.geometry.attributes.position; let bd = 0, ang = 0;
+            for (let i = 0; i < P.count; i++) { pa.fromBufferAttribute(P, i).applyMatrix4(mesh.matrixWorld).sub(c); const x = pa.dot(right), y = pa.dot(up), d = x * x + y * y; if (d > bd) { bd = d; ang = Math.atan2(x, y); } }
+            const axis = new THREE.Group(); axis.position.copy(c); axis.quaternion.copy(qAxis); model.add(axis); axis.updateMatrixWorld(true);
+            axis.attach(mesh); axis.userData.a0 = THREE.MathUtils.radToDeg(ang); hands[k] = axis;
           }
+          const holder = new THREE.Group(); model.position.copy(c).negate(); holder.add(model);
+          holder.quaternion.copy(qDial).invert(); holder.scale.setScalar(0.0165 / rDial);
           // золото вместо стали, своё окружение
           const goldC = new THREE.Color(0xffcf73);
           model.traverse(o => {
             if (!o.isMesh) return; o.frustumCulled = false;
-            const m = o.material; m.envMap = ENV; m.envMapIntensity = 0.9;
-            if (/silver|metal|logo_2$/.test(m.name)) { m.color.copy(goldC); m.metalness = 1; m.roughness = Math.max(m.roughness, 0.14); }
+            const m = o.material; m.envMap = ENV; m.envMapIntensity = 0.62;
+            if (/silver|metal|logo_2$/.test(m.name)) { m.color.copy(goldC); m.metalness = 1; m.roughness = Math.max(m.roughness, 0.2); }
             if (/glass/.test(m.name)) { m.envMapIntensity = 0.5; m.depthWrite = false; }
             wm.push([m, m.envMapIntensity]);
           });
           // даты: 05 → 06, день: SATURDAY → SUNDAY
           const serif = h => `700 ${Math.round(h * 0.82)}px "Times New Roman",Georgia,serif`;
-          const dm = model.getObjectByName('tablo_28_14'), wd = model.getObjectByName('tablo_monday_13');
+          const dm = node('tablo_28', 'tablo_28_14'), wd = node('tablo_monday', 'tablo_monday_13');
           const D = wheelTex(0.182, 0.802, 0.301, 0.699, '06', '05', serif);
           const Y = wheelTex(0.197, 0.817, 0.414, 0.579, 'SUNDAY', 'SATURDAY', h => `700 ${Math.round(h * 0.7)}px "Times New Roman",Georgia,serif`);
-          if (dm) { const m = dm.children[0].material; m.map = D.t; m.needsUpdate = true; }
-          if (wd) { const m = wd.children[0].material; m.map = Y.t; m.needsUpdate = true; }
+          if (dm) { dm.material.map = D.t; dm.material.needsUpdate = true; }
+          if (wd) { wd.material.map = Y.t; wd.material.needsUpdate = true; }
           [...grp.children].forEach(ch => ch.visible = false);
           grp.add(holder);
           M = { ...hands, dateTex: D.t, dateH: D.h, dayTex: Y.t, dayH: Y.h };
@@ -738,7 +746,7 @@ function frame() {
     if (!flags.eng && introT >= 7.2) { flags.eng = 1; Engine.engineOn(); }
     if (!flags.flash && introT >= 8.0) { flags.flash = 1; head.flash = 1; haptic('medium'); }
     bars.forEach((b, i) => { const at = 8.45 + i * 0.32; if (!b.done && introT >= at) { b.done = 1; Engine.clunk(); haptic('light'); } b.k = easeOut(range(introT, at, at + 0.25)); });
-    const od = band(introT, 6.0, 7.3, 0.3); $('#o-date').style.opacity = od.toFixed(3);
+    const od = band(introT, 6.62, 7.9, 0.3); $('#o-date').style.opacity = od.toFixed(3);
     $('#skip').style.opacity = introT < 7 ? '0.6' : '0';
     if (introT >= 10.2) { introDone = true; document.body.classList.remove('locked'); $('#skip').remove(); }
   }
