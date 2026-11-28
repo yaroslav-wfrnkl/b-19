@@ -6,6 +6,9 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+import { FontLoader } from 'three/addons/loaders/FontLoader.js';
 
 /* ───────── утилиты ───────── */
 const CFG = window.CFG;
@@ -92,7 +95,7 @@ const rimA = new THREE.PointLight(0xff2d55, 5, 12, 2); rimA.position.set(-4.5, 1
 const rimB = new THREE.PointLight(0x3de1ff, 5, 12, 2); rimB.position.set(4.5, 1.3, 4.5); scene.add(rimB);
 
 /* пол: тёмный глянец + свечение под машиной */
-const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 64), new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.62, metalness: 0.0, envMap: ENV, envMapIntensity: 0.07 }));
+const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 64), new THREE.MeshStandardMaterial({ color: 0x040405, roughness: 0.62, metalness: 0.0, envMap: ENV, envMapIntensity: 0.07, transparent: true, opacity: 0.86 }));
 floor.rotation.x = -Math.PI / 2; scene.add(floor);
 function radialTex(stops) {
   const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d');
@@ -102,65 +105,28 @@ function radialTex(stops) {
 const pool = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), new THREE.MeshBasicMaterial({ map: radialTex([[0, 'rgba(255,255,255,.10)'], [.5, 'rgba(255,255,255,.03)'], [1, 'rgba(0,0,0,0)']]), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
 pool.rotation.x = -Math.PI / 2; pool.position.y = 0.002; scene.add(pool);
 
-/* ночной город: небоскрёбы (Нью-Йорк + Дубай) + дымка огней на горизонте */
-import('three/addons/utils/BufferGeometryUtils.js').then(({ mergeGeometries }) => {
-  // фасад с окнами
-  const c = document.createElement('canvas'); c.width = 256; c.height = 512; const g = c.getContext('2d');
-  g.fillStyle = '#04060a'; g.fillRect(0, 0, 256, 512);
-  const warm = ['#ffd9a0', '#ffc27a', '#fff1d6'], cool = ['#bfe3ff', '#9fd0ff', '#e8f4ff'];
-  for (let y = 8; y < 504; y += 16) for (let x = 6; x < 250; x += 12) {
-    if (Math.random() < (y % 96 < 16 ? 0.05 : 0.27)) { g.fillStyle = (Math.random() < .7 ? warm : cool)[(Math.random() * 3) | 0]; g.globalAlpha = .35 + Math.random() * .65; g.fillRect(x, y, 7, 9); }
-  }
-  g.globalAlpha = 1; g.fillStyle = '#04060a'; g.fillRect(0, 0, 4, 4);
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.anisotropy = 4;
-  const mat = new THREE.MeshBasicMaterial({ map: tex, fog: false, color: 0xd8d8d8 });
-  const geos = [], tops = [];
-  const R = (a, b) => a + Math.random() * (b - a);
-  const box = (w, h, d, x, y0, z, ry) => {
-    const b = new THREE.BoxGeometry(w, h, d); const uv = b.attributes.uv, n = b.attributes.normal;
-    for (let i = 0; i < uv.count; i++) {
-      const top = Math.abs(n.getY(i)) > 0.5;
-      if (top) uv.setXY(i, 0.005, 0.995);
-      else { const side = Math.abs(n.getX(i)) > 0.5 ? d : w; uv.setXY(i, uv.getX(i) * side / 21, uv.getY(i) * h / 42); }
-    }
-    b.rotateY(ry); b.translate(x, y0 + h / 2, z); geos.push(b);
-  };
-  const tower = (x, z, h, w, steps) => {            // «Нью-Йорк»: ступенчатые уступы
-    let y = -2, ww = w, ry = Math.random() * 3;
-    for (let i = 0; i < steps; i++) { const hh = h / steps * (i ? 0.8 : 1.4); box(ww, hh, ww * R(.8, 1.1), x, y, z, ry); y += hh; ww *= R(.62, .8); }
-    tops.push(V(x, y + 1, z));
-  };
-  const spire = (x, z, h) => {                       // «Дубай»: сверхвысокая игла
-    let y = -2, r = 7, ry = Math.random() * 3;
-    for (let i = 0; i < 9; i++) { const hh = h / 10; box(r * 2, hh, r * 1.4, x, y, z, ry + i * 0.35); y += hh; r *= 0.8; }
-    const n = new THREE.CylinderGeometry(0.15, 0.9, h * 0.22, 8); n.translate(x, y + h * 0.11, z); geos.push(n);
-    tops.push(V(x, y + h * 0.22, z));
-  };
-  for (let i = 0; i < 120; i++) {
-    const a = Math.random() * Math.PI * 2, r = R(62, 150), x = Math.cos(a) * r, z = Math.sin(a) * r;
-    if (Math.random() < 0.6) tower(x, z, R(18, 70), R(7, 15), (Math.random() * 3 | 0) + 1);
-    else box(R(8, 18), R(12, 38), R(8, 18), x, -2, z, Math.random() * 3);
-  }
-  spire(120, -26, 165); spire(104, 40, 118); spire(-80, 115, 110); tower(96, -2, 90, 16, 4); tower(-110, -55, 84, 15, 4); tower(30, -120, 95, 15, 4);
-  const city = new THREE.Mesh(mergeGeometries(geos), mat); city.frustumCulled = false; scene.add(city);
-  // красные огни на крышах
-  const blink = new THREE.InstancedMesh(new THREE.SphereGeometry(0.45, 8, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xff2030).multiplyScalar(3), fog: false }), tops.length);
-  tops.forEach((t, i) => { dummy0.position.copy(t); dummy0.updateMatrix(); blink.setMatrixAt(i, dummy0.matrix); });
-  scene.add(blink); window.__blink = blink;
+/* студия: световые панели, зеркальный пол, хромированная «19» */
+const bars = [];
+for (let i = 0; i < 5; i++) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(8, 0.05, 0.2), new THREE.MeshBasicMaterial({ color: 0x000000, fog: false }));
+  m.position.set(0, 4.2, (i - 2) * 0.8); scene.add(m); bars.push({ m, k: 0 });
+}
+let reveal = 0;
+const _floorFix = () => { if (!mirror) { floor.material.transparent = false; floor.material.opacity = 1; } };
+const LOWQ = IS_MOBILE && (navigator.hardwareConcurrency || 4) <= 4;
+let mirror = null, mirrorOK = !LOWQ;
+if (mirrorOK) {
+  mirror = new Reflector(new THREE.CircleGeometry(40, 64), { textureWidth: Math.round(innerWidth * DPR * 0.5), textureHeight: Math.round(innerHeight * DPR * 0.5), color: 0x8c8c8c, clipBias: 0.003 });
+  mirror.rotation.x = -Math.PI / 2; mirror.position.y = -0.003; scene.add(mirror);
+}
+_floorFix();
+let monument = null;
+new FontLoader().load('lib/fonts/helvetiker_19.json', font => {
+  const g = new TextGeometry(String(CFG.AGE), { font, size: 3.1, depth: 0.5, curveSegments: 10, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.035, bevelSegments: 4 });
+  g.computeBoundingBox(); const bb = g.boundingBox; g.translate(-(bb.max.x + bb.min.x) / 2, -bb.min.y, -(bb.max.z + bb.min.z) / 2);
+  monument = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1, roughness: 0.16, envMap: ENV, envMapIntensity: 0 }));
+  monument.position.set(-5.2, 0, -5.2); monument.rotation.y = Math.PI / 4; scene.add(monument);
 });
-const dummy0 = new THREE.Object3D();
-(function haze() {
-  const c = document.createElement('canvas'); c.width = 2048; c.height = 256; const g = c.getContext('2d');
-  const cols = ['#ff2d55', '#3de1ff', '#ffb347', '#ffffff', '#b26bff', '#ffd27a'];
-  for (let i = 0; i < 300; i++) {
-    const x = Math.random() * 2048, y = 150 + Math.random() * 90, r = 2 + Math.random() * 7;
-    const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, cols[(Math.random() * cols.length) | 0]); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.globalAlpha = .2 + Math.random() * .5; g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.repeat.x = 2;
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(150, 150, 30, 64, 1, true), new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, transparent: true, fog: false, depthWrite: false, opacity: .8 }));
-  m.position.y = 8; scene.add(m);
-})();
 
 /* ───────── машина ───────── */
 const carRoot = new THREE.Group(); scene.add(carRoot);
@@ -181,7 +147,33 @@ function addHeadlights() {
   }
 }
 addHeadlights();
-function setHead(k) { head.k = k; head.glow.forEach(s => s.material.opacity = k); head.spots.forEach(s => s.intensity = 5 * k); }
+function plateTex() {
+  const c = document.createElement('canvas'); c.width = 1040; c.height = 224; const g = c.getContext('2d');
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  rr(0, 0, 1040, 224, 24); g.fillStyle = '#111'; g.fill(); rr(8, 8, 1024, 208, 18); g.fillStyle = '#f4f4f2'; g.fill();
+  g.strokeStyle = '#111'; g.lineWidth = 7; rr(18, 18, 1004, 188, 14); g.stroke(); g.fillStyle = '#111'; g.fillRect(772, 18, 7, 188);
+  g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillStyle = '#111';
+  g.font = '700 128px "Arial Narrow",Arial,sans-serif'; g.fillText('А', 100, 178); g.fillText('ДР', 640, 178);
+  g.font = '700 168px "Arial Narrow",Arial,sans-serif'; g.fillText('019', 355, 182);
+  g.font = '700 112px "Arial Narrow",Arial,sans-serif'; g.fillText('40', 900, 122);
+  g.font = '700 40px Arial,sans-serif'; g.fillText('RUS', 862, 192);
+  [['#fff', 160], ['#1c3fa8', 170], ['#d52b1e', 180]].forEach(([col, y]) => { g.fillStyle = col; g.fillRect(920, y, 62, 10); }); g.strokeStyle = '#111'; g.lineWidth = 2; g.strokeRect(920, 160, 62, 30);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
+(function plates() {
+  const tex = plateTex();
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.45, metalness: 0.1, envMap: ENV, envMapIntensity: 0.4 });
+  for (const [x, y, ry] of [[2.262, 0.42, Math.PI / 2], [-2.232, 0.555, -Math.PI / 2]]) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.112), mat); m.position.set(x, y, 0); m.rotation.y = ry; carSpin.add(m); carMats.push(mat);
+  }
+})();
+const _hf = V(), _hc = V();
+function setHead(k) {
+  head.k = k;
+  _hf.set(1, 0, 0).transformDirection(carSpin.matrixWorld); _hc.copy(camera.position).normalize();
+  const face = clamp(_hf.dot(_hc) * 2.2 + 0.35);
+  head.glow.forEach(s => s.material.opacity = k * face); head.spots.forEach(s => s.intensity = 5 * k);
+}
 
 function placeholderCar() {
   const g = new THREE.Group();
@@ -385,6 +377,63 @@ function makePhone() {
   return { grp, scrMat, light };
 }
 
+/* ───────── часы (свой дизайн, без чужих брендов) ───────── */
+const W0 = V(0, 30, 0);
+const Watch = (() => {
+  const grp = new THREE.Group(); grp.position.copy(W0); grp.rotation.set(0.12, -0.32, 0); scene.add(grp);
+  const gold = new THREE.MeshStandardMaterial({ color: 0xe8b85c, metalness: 1, roughness: 0.22, envMap: ENV, envMapIntensity: 0.75 });
+  const goldB = new THREE.MeshStandardMaterial({ color: 0xf2cf88, metalness: 1, roughness: 0.12, envMap: ENV, envMapIntensity: 0.9 });
+  const cs = new THREE.Mesh(new THREE.CylinderGeometry(0.0205, 0.0198, 0.0088, 96), gold); cs.rotation.x = Math.PI / 2; cs.position.z = -0.0050; grp.add(cs);
+  const bez = new THREE.Mesh(new THREE.TorusGeometry(0.0186, 0.0019, 20, 120), goldB); bez.position.z = 0.0011; grp.add(bez);
+  for (const [x, y] of [[-0.0118, 0.0212], [0.0118, 0.0212], [-0.0118, -0.0212], [0.0118, -0.0212]]) { const l = new THREE.Mesh(new RoundedBoxGeometry(0.0046, 0.009, 0.0052, 2, 0.0015), gold); l.position.set(x, y, -0.0036); l.rotation.x = y > 0 ? 0.25 : -0.25; grp.add(l); }
+  const cr = new THREE.Mesh(new THREE.CylinderGeometry(0.0026, 0.0026, 0.0034, 24), goldB); cr.rotation.z = Math.PI / 2; cr.position.set(0.0218, 0, -0.0034); grp.add(cr);
+  const leather = new THREE.MeshStandardMaterial({ color: 0x0d0b0a, roughness: 0.62, metalness: 0, envMap: ENV, envMapIntensity: 0.25 });
+  for (const y of [1, -1]) { const st = new THREE.Mesh(new RoundedBoxGeometry(0.0186, 0.07, 0.0034, 2, 0.0012), leather); st.position.set(0, y * 0.059, -0.0055); st.rotation.x = y * 0.18; grp.add(st); }
+  // циферблат
+  const dc = document.createElement('canvas'); dc.width = dc.height = 1024; const g = dc.getContext('2d');
+  const gr = g.createRadialGradient(512, 512, 0, 512, 512, 512); gr.addColorStop(0, '#13231b'); gr.addColorStop(.7, '#06100b'); gr.addColorStop(1, '#010302'); g.fillStyle = gr; g.fillRect(0, 0, 1024, 1024);
+  g.save(); g.translate(512, 512); for (let i = 0; i < 360; i++) { g.rotate(Math.PI / 180); g.fillStyle = `rgba(255,255,255,${i % 2 ? .025 : .045})`; g.fillRect(0, -1, 512, 2); } g.restore();
+  const goldGrad = (x0, y0, x1, y1) => { const q = g.createLinearGradient(x0, y0, x1, y1); q.addColorStop(0, '#fff1c4'); q.addColorStop(.5, '#d9a441'); q.addColorStop(1, '#8a5f1c'); return q; };
+  g.save(); g.translate(512, 512);
+  for (let i = 0; i < 60; i++) { g.save(); g.rotate(i / 60 * Math.PI * 2); g.fillStyle = '#d9b46a'; g.fillRect(-1.5, -492, 3, i % 5 ? 14 : 24); g.restore(); }
+  for (let i = 0; i < 12; i++) { if (i === 3) continue; g.save(); g.rotate(i / 12 * Math.PI * 2); g.fillStyle = goldGrad(-12, -430, 12, -330); if (i === 0) { g.fillRect(-30, -440, 18, 112); g.fillRect(12, -440, 18, 112); } else g.fillRect(-11, -430, 22, 96); g.restore(); }
+  g.restore();
+  g.textAlign = 'center'; g.fillStyle = '#e6c27a';
+  g.font = '600 50px "Times New Roman",Georgia,serif'; try { g.letterSpacing = '6px'; } catch (e) {} g.fillText(CFG.NAME.toUpperCase(), 512, 300); try { g.letterSpacing = '0px'; } catch (e) {}
+  g.font = 'italic 400 34px "Times New Roman",Georgia,serif'; g.fillText('XIX', 512, 348);
+  g.font = '500 24px "Times New Roman",Georgia,serif'; g.fillText('AUTOMATIC', 512, 690); g.font = '400 22px "Times New Roman",Georgia,serif'; g.fillText('06 · 12 · 2026', 512, 726);
+  g.fillStyle = goldGrad(640, 460, 780, 560); g.fillRect(646, 466, 132, 92); g.fillStyle = '#f7f4ec'; g.fillRect(654, 474, 116, 76);
+  const dt = new THREE.CanvasTexture(dc); dt.colorSpace = THREE.SRGBColorSpace; dt.anisotropy = 8;
+  const dial = new THREE.Mesh(new THREE.CircleGeometry(0.0172, 96), new THREE.MeshStandardMaterial({ map: dt, emissive: 0xffffff, emissiveMap: dt, emissiveIntensity: 0.32, roughness: 0.5, metalness: 0.1, envMap: ENV, envMapIntensity: 0.12 })); grp.add(dial);
+  // окошко даты: «05» → «06»
+  const nc = document.createElement('canvas'); nc.width = 128; nc.height = 256; const ng = nc.getContext('2d');
+  ng.fillStyle = '#f7f4ec'; ng.fillRect(0, 0, 128, 256); ng.fillStyle = '#111'; ng.font = '700 72px "Times New Roman",Georgia,serif'; ng.textAlign = 'center'; ng.textBaseline = 'middle';
+  ng.fillText('06', 64, 64); ng.fillText('05', 64, 192);
+  const nt = new THREE.CanvasTexture(nc); nt.colorSpace = THREE.SRGBColorSpace; nt.repeat.set(1, 0.5); nt.offset.set(0, 0);
+  const date = new THREE.Mesh(new THREE.PlaneGeometry(0.00383, 0.00255), new THREE.MeshBasicMaterial({ map: nt })); date.position.set(0.00666, 0, 0.00008); grp.add(date);
+  // стрелки
+  const hand = (len, w, tail, th) => { const sh = new THREE.Shape(); sh.moveTo(0, -tail); sh.lineTo(w / 2, 0); sh.lineTo(0, len); sh.lineTo(-w / 2, 0); sh.closePath(); return new THREE.ExtrudeGeometry(sh, { depth: th, bevelEnabled: false }); };
+  const handMat = new THREE.MeshStandardMaterial({ color: 0xf4d494, metalness: 1, roughness: 0.32, emissive: 0x7a5414, emissiveIntensity: 0.7, envMap: ENV, envMapIntensity: 0.9 });
+  const hH = new THREE.Mesh(hand(0.0098, 0.0019, 0.0016, 0.0003), handMat); hH.position.z = 0.0003; grp.add(hH);
+  const hM = new THREE.Mesh(hand(0.0152, 0.0015, 0.002, 0.0003), handMat); hM.position.z = 0.0007; grp.add(hM);
+  const hS = new THREE.Mesh(hand(0.016, 0.00045, 0.0045, 0.00015), handMat); hS.position.z = 0.0011; grp.add(hS);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0009, 0.0009, 0.0005, 20), goldB); cap.rotation.x = Math.PI / 2; cap.position.z = 0.0014; grp.add(cap);
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(0.0182, 96), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.07, roughness: 0, metalness: 0, envMap: ENV, envMapIntensity: 2, depthWrite: false })); glass.position.z = 0.0024; grp.add(glass);
+  const light = new THREE.SpotLight(0xfff2dd, 0, 2, 0.5, 0.6, 1.5);
+  const wm = []; grp.traverse(o => { if (o.material && o.material.envMapIntensity !== undefined) wm.push([o.material, o.material.envMapIntensity]); }); light.position.copy(W0).add(V(0.12, 0.2, 0.25)); light.target.position.copy(W0); scene.add(light, light.target);
+  function set(t) {                                   // t — секунды интро
+    const s = t < 6 ? 54 + Math.floor(t) + clamp((t - Math.floor(t)) * 9) : 60;
+    const sec = s / 60, min = (59 + s / 60) / 60, hr = (11 + 59 / 60 + s / 3600) / 12;
+    hS.rotation.z = -sec * Math.PI * 2; hM.rotation.z = -min * Math.PI * 2; hH.rotation.z = -hr * Math.PI * 2;
+    nt.offset.y = 0.5 * easeOut(range(t, 6.0, 6.45));
+    const vis = range(t, 0, 0.9) * (1 - range(t, 6.6, 7.1));
+    light.intensity = 0.35 * vis; wm.forEach(([m, k]) => m.envMapIntensity = k * vis);
+    date.material.color.setScalar(Math.max(0.03, vis)); dial.material.emissiveIntensity = 0.32 * vis; handMat.emissiveIntensity = 0.7 * vis;
+    grp.visible = t < 7.25;
+  }
+  return { set, grp };
+})();
+
 /* ───────── водительское место: руки, руль, телефон ───────── */
 const EYE = V(-0.36, 1.08, -0.38);          // глаза водителя (уточняется под модель)
 const FWD = V(1, -0.17, 0).normalize();
@@ -449,6 +498,13 @@ const coinData = Array.from({ length: COINS }, () => ({ x: (Math.random() - .5) 
 const dummy = new THREE.Object3D();
 let coinsOn = false;
 
+/* ───────── варп при влёте в салон ───────── */
+const WN = 240, wPos = new Float32Array(WN * 6), wData = [];
+for (let i = 0; i < WN; i++) { const a = Math.random() * 6.283, r = 0.25 + Math.random() * 2.6; wData.push({ x: Math.cos(a) * r, y: Math.sin(a) * r, z: -1 - Math.random() * 12, l: 0.5 + Math.random() * 1.8, v: 14 + Math.random() * 16 }); }
+const wGeo = new THREE.BufferGeometry(); wGeo.setAttribute('position', new THREE.BufferAttribute(wPos, 3));
+const warp = new THREE.LineSegments(wGeo, new THREE.LineBasicMaterial({ color: 0xcfeaff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+warp.frustumCulled = false; camera.add(warp);
+
 /* ───────── камера по сюжету ───────── */
 const K = [
   { p: 0.00, pos: [6.4, 2.0, 6.2], tgt: [0, 0.55, 0], fov: 38, ext: 1 },
@@ -459,9 +515,9 @@ const K = [
   { p: 0.40, pos: 'eye', tgt: 'fwd', fov: 62 },
   { p: 0.80, pos: 'eye', tgt: 'fwd', fov: 62 },
   { p: 0.835, pos: [-0.3, 1.16, -1.35], tgt: [1.2, 0.95, -0.2], fov: 50 },
-  { p: 0.88, pos: [-2.6, 2.4, -4.8], tgt: [0, 0.6, 0], fov: 44, ext: 1 },
-  { p: 0.93, pos: [-5.5, 7.5, -5.5], tgt: [0, 0.4, 0], fov: 44 },
-  { p: 1.00, pos: [-9, 19, -9], tgt: [0, 0, 0], fov: 44 },
+  { p: 0.88, pos: [-1.2, 2.9, -4.4], tgt: [0, 0.6, 0], fov: 44, ext: 1 },
+  { p: 0.93, pos: [3.8, 8.5, 1.2], tgt: [-0.3, 0.4, -0.3], fov: 44 },
+  { p: 1.00, pos: [8.5, 19, 8.5], tgt: [-0.9, 0, -0.9], fov: 44 },
 ];
 function resolveKey(k, portrait) {
   const P = v => v === 'eye' ? EYE.clone() : v === 'up' ? EYE.clone().add(V(0, 0.8, 0)) : V(...v);
@@ -482,50 +538,59 @@ function camAt(p, portrait) {
   return { pos: crV(a.pos, b.pos, c.pos, d.pos, t), tgt: crV(a.tgt, b.tgt, c.tgt, d.tgt, t), fov: lerp(b.fov, c.fov, t) };
 }
 
-/* ───────── звук мотора (синтез, без файлов) ───────── */
+/* ───────── звук (всё синтезируется, без файлов) ───────── */
 const Engine = (() => {
-  let ctx = null, master, o1, o2, lfo, filt, nf, rpm = 0, t0 = 0, on = true, started = false;
+  let ctx = null, master, fx, o1, o2, lfo, filt, nf, rpm = 0, t0 = -1, on = true, ready = false, revUntil = 0, nbuf;
   function curve(k) { const n = 2048, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(k * x); } return c; }
-  function start() {
+  function init() {
     try {
       ctx = new (window.AudioContext || window.webkitAudioContext)();
       master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
+      fx = ctx.createGain(); fx.gain.value = 0.8; fx.connect(ctx.destination);
       const sh = ctx.createWaveShaper(); sh.curve = curve(3.5); sh.oversample = '2x';
       filt = ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.Q.value = 1.4;
       const out = ctx.createGain(); out.gain.value = 0.55;
       o1 = ctx.createOscillator(); o1.type = 'sawtooth'; o2 = ctx.createOscillator(); o2.type = 'square';
       const g1 = ctx.createGain(); g1.gain.value = .55; const g2 = ctx.createGain(); g2.gain.value = .3;
       o1.connect(g1).connect(sh); o2.connect(g2).connect(sh);
-      const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-      const ns = ctx.createBufferSource(); ns.buffer = buf; ns.loop = true; nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.Q.value = .9;
+      nbuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const d = nbuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const ns = ctx.createBufferSource(); ns.buffer = nbuf; ns.loop = true; nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.Q.value = .9;
       const ng = ctx.createGain(); ng.gain.value = .35; ns.connect(nf).connect(ng).connect(sh);
       lfo = ctx.createOscillator(); lfo.type = 'sine'; const lg = ctx.createGain(); lg.gain.value = .3; lfo.connect(lg).connect(out.gain);
       sh.connect(filt).connect(out).connect(master);
+      o1.frequency.value = 40; o2.frequency.value = 20;
       o1.start(); o2.start(); ns.start(); lfo.start();
-      t0 = ctx.currentTime; started = true;
-      master.gain.setTargetAtTime(0.42, t0, 0.05);
-      $('#snd').style.display = 'block';
-    } catch (e) { started = false; }
+      ready = true; $('#snd').style.display = 'block';
+    } catch (e) { ready = false; }
   }
+  function engineOn() { if (!ready) return; t0 = ctx.currentTime; if (on) master.gain.setTargetAtTime(0.42, t0, 0.05); }
   function update(target) {
-    if (!started) return;
+    if (!ready || t0 < 0) return;
     const t = ctx.currentTime - t0;
+    if (ctx.currentTime < revUntil) target = Math.max(target, 6600);
     let r;
-    if (t < 0.75) r = 230 + Math.sin(t * 38) * 70;              // стартер
-    else if (t < 1.05) r = lerp(300, 3400, (t - .75) / .3);      // схватил
+    if (t < 0.75) r = 230 + Math.sin(t * 38) * 70;
+    else if (t < 1.05) r = lerp(300, 3400, (t - .75) / .3);
     else if (t < 2.6) r = lerp(3400, 950, easeOut((t - 1.05) / 1.55));
     else r = target;
-    rpm += (r - rpm) * (t < 2.6 ? 0.5 : 0.08);
-    const f = rpm / 60 * 3;
-    const now = ctx.currentTime;
+    rpm += (r - rpm) * (t < 2.6 ? 0.5 : (r > rpm ? 0.16 : 0.07));
+    const f = rpm / 60 * 3, now = ctx.currentTime;
     o1.frequency.setTargetAtTime(f, now, 0.02); o2.frequency.setTargetAtTime(f / 2, now, 0.02);
     lfo.frequency.setTargetAtTime(Math.max(4, f / 3), now, 0.02);
     filt.frequency.setTargetAtTime(260 + rpm * 0.32, now, 0.03);
     nf.frequency.setTargetAtTime(120 + rpm * 0.08, now, 0.05);
   }
-  function toggle() { if (!started) return; on = !on; master.gain.setTargetAtTime(on ? 0.42 : 0, ctx.currentTime, 0.1); $('#snd').textContent = on ? '♪ ЗВУК: ВКЛ' : '♪ ЗВУК: ВЫКЛ'; }
-  function fade(k) { if (started && on) master.gain.setTargetAtTime(0.42 * k, ctx.currentTime, 0.2); }
-  return { start, update, toggle, fade, get rpm() { return rpm; } };
+  function rev() { if (ready && t0 >= 0) revUntil = ctx.currentTime + 0.5; }
+  const env = (node, a, peak, dec) => { const g = ctx.createGain(); g.gain.setValueAtTime(0, a); g.gain.linearRampToValueAtTime(peak, a + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, a + dec); node.connect(g).connect(fx); return g; };
+  function tone(type, f, peak, dec, at = 0) { if (!ready) return; const a = ctx.currentTime + at, o = ctx.createOscillator(); o.type = type; o.frequency.value = f; env(o, a, peak, dec); o.start(a); o.stop(a + dec + 0.05); }
+  function noise(fType, f, peak, dec, at = 0) { if (!ready) return; const a = ctx.currentTime + at, n = ctx.createBufferSource(); n.buffer = nbuf; const bq = ctx.createBiquadFilter(); bq.type = fType; bq.frequency.value = f; n.connect(bq); env(bq, a, peak, dec); n.start(a); n.stop(a + dec + 0.05); }
+  function tick(loud) { tone('square', 3400, loud ? 0.05 : 0.03, 0.03); noise('highpass', 5000, loud ? 0.12 : 0.07, 0.02); }
+  function chime() { tone('sine', 1568, 0.09, 1.6); tone('sine', 2349, 0.06, 1.3, 0.12); tone('sine', 3136, 0.035, 1.0, 0.24); }
+  function clunk() { noise('lowpass', 420, 0.55, 0.14); tone('sine', 68, 0.35, 0.22); }
+  function kaching() { noise('highpass', 3000, 0.18, 0.05); tone('triangle', 2637, 0.1, 0.7, 0.06); tone('sine', 3520, 0.08, 0.8, 0.09); tone('sine', 5274, 0.05, 0.6, 0.12); }
+  function toggle() { if (!ready) return; on = !on; master.gain.setTargetAtTime(on && t0 >= 0 ? 0.42 : 0, ctx.currentTime, 0.1); fx.gain.setTargetAtTime(on ? 0.8 : 0, ctx.currentTime, 0.05); $('#snd').textContent = on ? '♪ ЗВУК: ВКЛ' : '♪ ЗВУК: ВЫКЛ'; }
+  function fade(k) { if (ready && on && t0 >= 0) master.gain.setTargetAtTime(0.42 * k, ctx.currentTime, 0.2); }
+  return { init, engineOn, update, rev, tick, chime, clunk, kaching, toggle, fade };
 })();
 $('#snd').onclick = Engine.toggle;
 
@@ -546,9 +611,18 @@ let pT = 0, p = 0, lastScroll = scrollY, scrollVel = 0;
 function readScroll() { const max = track.offsetHeight - innerHeight; pT = clamp(scrollY / Math.max(1, max)); }
 addEventListener('scroll', readScroll, { passive: true });
 let spin = 0, spinVel = 0.35, drag = null;
-canvas.addEventListener('pointerdown', e => { if (p < 0.1) drag = { x: e.clientX }; });
+let tapStart = null;
+canvas.addEventListener('pointerdown', e => { tapStart = { x: e.clientX, y: e.clientY }; if (p < 0.1) drag = { x: e.clientX }; });
 addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag.x; drag.x = e.clientX; spin += dx * 0.008; spinVel = dx * 0.4; });
-addEventListener('pointerup', () => { drag = null; });
+addEventListener('pointerup', e => {
+  drag = null;
+  if (tapStart && introDone && p < 0.12 && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) < 8) {
+    const r = canvas.getBoundingClientRect(); tapRay.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height * 2 - 1)), camera);
+    if (tapRay.intersectObject(carSpin, true).length) { Engine.rev(); head.flash = 1; haptic('heavy'); }
+  }
+  tapStart = null;
+});
+const tapRay = new THREE.Raycaster();
 
 /* ───────── финал ───────── */
 let typed = false;
@@ -570,6 +644,7 @@ $('#pen').onclick = () => {
 
 /* ───────── главный цикл ───────── */
 let started = false, clock = new THREE.Clock(), fpsT = 0, fpsN = 0, slowStreak = 0, flags = {};
+let introStart = 0, introT = -1, introDone = false, lastTick = -1;
 const st = { mode: 'lock', cnt: 0, notif: 0, unlock: 0 };
 function frame() {
   requestAnimationFrame(frame);
@@ -579,12 +654,37 @@ function frame() {
 
   // вращение в начале и плавная остановка
   const settle = smooth(range(p, 0.07, 0.16));
-  if (!drag) { spin += spinVel * dt * (1 - settle); spinVel += (0.35 - spinVel) * dt * 1.5; }
+  if (!introDone) spin = -0.33;
+  else if (!drag) { spin += spinVel * dt * (1 - settle); spinVel += (0.35 - spinVel) * dt * 1.5; }
   const target = Math.round(spin / (Math.PI * 2)) * Math.PI * 2;
   carSpin.rotation.y = lerp(spin, target, settle);
 
+  // интро: часы → полночь → мотор → свет
+  if (started && !introDone) {
+    introT = window.__introFreeze ?? (performance.now() - introStart) / 1000;
+    Watch.set(introT);
+    const sec = Math.floor(introT);
+    if (introT < 6 && sec !== lastTick) { lastTick = sec; Engine.tick(sec >= 3); }
+    if (!flags.mid && introT >= 6) { flags.mid = 1; Engine.chime(); haptic('heavy'); }
+    if (!flags.eng && introT >= 7.2) { flags.eng = 1; Engine.engineOn(); }
+    if (!flags.flash && introT >= 8.0) { flags.flash = 1; head.flash = 1; haptic('medium'); }
+    bars.forEach((b, i) => { const at = 8.45 + i * 0.32; if (!b.done && introT >= at) { b.done = 1; Engine.clunk(); haptic('light'); } b.k = easeOut(range(introT, at, at + 0.25)); });
+    const od = band(introT, 6.0, 7.3, 0.3); $('#o-date').style.opacity = od.toFixed(3);
+    $('#skip').style.opacity = introT < 7 ? '0.6' : '0';
+    if (introT >= 10.2) { introDone = true; document.body.classList.remove('locked'); $('#skip').remove(); }
+  }
+  if (introDone) bars.forEach(b => b.k = 1);
+  reveal = bars.reduce((a, b) => a + b.k, 0) / bars.length;
+  const barVis = 1 - range(camera.position.y, 3.0, 3.9);
+  bars.forEach(b => { b.m.visible = barVis > 0.01; b.m.material.color.setScalar(1.7 * b.k * barVis * (b.k < 1 ? 0.55 + 0.45 * Math.random() : 1)); });
+
   // камера
   const c = camAt(p, portrait);
+  if (started && !introDone && introT < 7.2) {
+    const a = lerp(-0.5, 0.1, clamp(introT / 7)), R = lerp(0.125, 0.155, portrait) - 0.012 * clamp(introT / 6) + Math.pow(Math.max(0, introT - 6.2), 2) * 0.12;
+    c.pos.copy(W0).add(V(Math.sin(a) * R, 0.012 + R * 0.08, Math.cos(a) * R)); c.tgt.copy(W0);
+    c.fov = lerp(30, 40, portrait);
+  }
   const bob = range(p, 0.42, 0.46) * (1 - range(p, 0.78, 0.82));
   c.pos.y += Math.sin(time * 1.7) * 0.002 * bob; c.pos.z += Math.sin(time * 1.1) * 0.0015 * bob;
   camera.position.copy(c.pos); camera.lookAt(c.tgt);
@@ -596,7 +696,12 @@ function frame() {
 
   // салон
   const inside = p > 0.35 && p < 0.84;
-  if (!inside) { key.intensity = 90; rimA.intensity = rimB.intensity = 5; }
+  const ins = range(p, 0.33, 0.40) * (1 - range(p, 0.80, 0.86));
+  key.intensity = lerp(90, 6, ins) * reveal; rimA.intensity = rimB.intensity = lerp(5, 0.6, ins) * reveal;
+  carMats.forEach(m => m.envMapIntensity = Math.max(0.03, lerp(1.2, 0.28, ins) * reveal));
+  if (monument) monument.material.envMapIntensity = 2.4 * reveal;
+  pool.material.opacity = reveal;
+  if (mirror) mirror.visible = mirrorOK && introDone && !inside;
   rig.visible = inside;
   if (inside) {
     // левая рука на руле
@@ -618,22 +723,28 @@ function frame() {
     phone.scrMat.color.setScalar(lerp(0, 0.92, on));
     phone.light.intensity = on * 0.03;
     dash.intensity = 0.06 * range(p, 0.38, 0.44);
-    const ins = range(p, 0.33, 0.40) * (1 - range(p, 0.80, 0.86)); carMats.forEach(m => m.envMapIntensity = lerp(1.2, 0.28, ins));
-    key.intensity = lerp(90, 6, ins); rimA.intensity = rimB.intensity = lerp(5, 0.6, ins);
     Wallet.draw(st);
     if (!flags.notif && st.notif > 0.5) { flags.notif = 1; haptic('success'); }
     if (!flags.count && st.cnt > 0.02) { flags.count = 1; haptic('light'); }
+    if (!flags.kaching && st.cnt >= 0.999) { flags.kaching = 1; Engine.kaching(); haptic('success'); const f = $('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
   }
 
   // звук: обороты от скорости прокрутки
   const sv = Math.abs(scrollY - lastScroll) / Math.max(dt, 0.001); lastScroll = scrollY;
   scrollVel += (sv - scrollVel) * 0.1;
-  Engine.update(950 + Math.min(5200, scrollVel * 2.2));
+  // варп
+  const wk = band(p, 0.27, 0.37, 0.03) * (introDone ? 1 : 0);
+  warp.visible = wk > 0.01; warp.material.opacity = wk * 0.8;
+  if (warp.visible) {
+    wData.forEach((d, i) => { d.z += d.v * dt * (0.4 + wk); if (d.z > -0.6) d.z -= 12.5; const o = i * 6; wPos[o] = wPos[o + 3] = d.x; wPos[o + 1] = wPos[o + 4] = d.y; wPos[o + 2] = d.z; wPos[o + 5] = d.z - d.l * (0.4 + wk); });
+    wGeo.attributes.position.needsUpdate = true;
+  }
+  Engine.update(950 + Math.min(5200, scrollVel * 2.2) + wk * 3500);
   Engine.fade(1 - range(p, 0.92, 1) * 0.7);
 
   // надписи
-  vis(O.hero, started ? 1 - range(p, 0.04, 0.09) : 0);
-  vis(O.scroll, started ? (1 - range(p, 0.005, 0.03)) * (0.6 + 0.4 * Math.sin(time * 3)) : 0, 0);
+  vis(O.hero, introDone ? 1 - range(p, 0.04, 0.09) : (started ? range(introT, 9.6, 10.2) : 0));
+  vis(O.scroll, introDone ? (1 - range(p, 0.005, 0.03)) * (0.6 + 0.4 * Math.sin(time * 3)) : 0, 0);
   vis(O.s0, band(p, 0.13, 0.24));
   vis(O.s1, band(p, 0.26, 0.36));
   vis(O.s2, band(p, 0.85, 0.93));
@@ -645,7 +756,6 @@ function frame() {
   sl2.forEach((s, i) => s.classList.toggle('in', sp * 1.15 * (sl1.length + sl2.length) > sl1.length + i + 2));
   if (!flags.slogan && sp > 0.6) { flags.slogan = 1; haptic('heavy'); }
 
-  if (window.__blink) window.__blink.material.color.setRGB(3 * (0.35 + 0.65 * (Math.sin(time * 2.2) > 0.6)), 0.2, 0.3);
   // монеты
   billMesh.visible = coinsOn || p > 0.97; coinMesh.visible = false;
   if (billMesh.visible) {
@@ -674,13 +784,14 @@ function frame() {
   if (fpsT > 2) {
     const fps = fpsN / fpsT; fpsT = 0; fpsN = 0;
     if (DEBUG) { const f = $('#fps'); f.style.display = 'block'; f.textContent = `${fps.toFixed(0)} fps · dpr ${DPR} · bloom ${useBloom} · p ${p.toFixed(3)}`; }
-    if (started && fps < 32) { slowStreak++; if (slowStreak >= 2) { slowStreak = 0; if (useBloom) useBloom = false; else if (DPR > 1) { DPR = Math.max(1, DPR - 0.25); renderer.setPixelRatio(DPR); composer.setPixelRatio(DPR); } } } else slowStreak = 0;
+    if (introDone && fps < 32) { slowStreak++; if (slowStreak >= 2) { slowStreak = 0; if (mirrorOK && mirror) { mirrorOK = false; mirror.visible = false; floor.material.opacity = 1; floor.material.transparent = false; } else if (useBloom) useBloom = false; else if (DPR > 1) { DPR = Math.max(1, DPR - 0.25); renderer.setPixelRatio(DPR); composer.setPixelRatio(DPR); } } } else slowStreak = 0;
   }
 }
 
 function resize() {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight);
+  if (mirror) mirror.getRenderTarget().setSize(Math.round(innerWidth * DPR * 0.5), Math.round(innerHeight * DPR * 0.5));
   readScroll();
 }
 addEventListener('resize', resize);
@@ -710,13 +821,15 @@ loadCar(k => { $('#load').textContent = `ЗАГРУЗКА ${Math.round(k * 100)}
 });
 $('#engine').onclick = () => {
   if (started) return;
-  started = true; Engine.start(); haptic('heavy');
-  head.flash = 1;
-  $('#gate').classList.add('gone'); document.body.classList.remove('locked');
+  started = true; Engine.init(); haptic('heavy');
+  introStart = performance.now(); introT = 0;
+  $('#gate').classList.add('gone');
   scrollTo(0, 0); readScroll();
   setTimeout(() => $('#gate').remove(), 1400);
 };
+$('#skip').onclick = () => { if (!introDone) introStart = performance.now() - 7150; };
 requestAnimationFrame(frame);
 const ray = new THREE.Raycaster();
 function pick(x, y) { ray.setFromCamera(new THREE.Vector2(x, y), camera); const h = ray.intersectObject(carSpin, true)[0]; if (!h) return null; const l = rig.worldToLocal(h.point.clone()); return [+l.x.toFixed(3), +l.y.toFixed(3), +l.z.toFixed(3), h.object.name.slice(0, 40)]; }
-window.__dbg = { pick, HP, setP: v => { pT = p = v; }, camera, scene, carSpin, rig, handL, handR, EYE, FWD, placeRig, phone };
+window.__THREE = THREE;
+window.__dbg = { pick, HP, skipIntro: () => { introStart = performance.now() - 20000; }, setP: v => { pT = p = v; }, camera, scene, carSpin, rig, handL, handR, EYE, FWD, placeRig, phone };

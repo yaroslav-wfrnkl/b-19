@@ -77,6 +77,15 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #credits{margin-top:60px;font-family:var(--mono);font-size:10px;line-height:1.7;color:#3d3d3d}
 #credits a{color:#555}
 
+#o-date{top:50%;transform:translateY(-50%);text-align:center}
+#o-date .d{font-size:clamp(26px,7.5vw,48px);font-weight:200;letter-spacing:.32em;color:#f3dca2;text-shadow:0 0 24px rgba(240,190,90,.45)}
+#o-date .t{margin-top:6px;font-size:clamp(54px,17vw,120px);font-weight:800;letter-spacing:-.02em;color:#fff;text-shadow:0 0 30px rgba(255,220,150,.35)}
+#skip{position:fixed;z-index:40;right:16px;bottom:calc(18px + env(safe-area-inset-bottom,0px));font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:#999;opacity:0;transition:opacity .4s}
+#flash{position:fixed;inset:0;z-index:30;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 55%,rgba(255,214,120,.55),rgba(255,180,60,.12) 45%,rgba(0,0,0,0) 70%)}
+#flash.go{animation:flash 1s ease-out}
+@keyframes flash{0%{opacity:0}12%{opacity:1}100%{opacity:0}}
+#o-hero .n{display:none}
+#o-hero .nm{font-size:clamp(30px,9vw,60px);font-weight:800;letter-spacing:.06em;margin-top:10px}
 #snd{position:fixed;z-index:60;top:calc(var(--top) + 10px);right:12px;font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:#888;border:1px solid #2a2a2a;background:rgba(0,0,0,.6);padding:8px 10px;display:none;pointer-events:auto}
 #fps{position:fixed;z-index:99;left:6px;bottom:6px;font:10px var(--mono);color:#0f0;display:none}
 </style>
@@ -124,6 +133,9 @@ window.CFG = {
 
 <div class="ov" id="o-hero"><div class="k">06.12.2026</div><div class="n" id="heroAge">19</div><div class="nm" id="heroName"></div></div>
 <div class="ov" id="o-scroll">ЛИСТАЙ ↓</div>
+<div class="ov" id="o-date"><div class="d">06.12.2026</div><div class="t">00:00</div></div>
+<button id="skip">пропустить ›</button>
+<div id="flash"></div>
 <div class="ov sub" id="o-sub0"></div>
 <div class="ov sub" id="o-sub1"></div>
 <div class="ov" id="o-slogan"><div class="l1" id="sl1"></div><div class="l2" id="sl2"></div></div>
