@@ -746,7 +746,7 @@ function frame() {
     if (!flags.eng && introT >= 7.2) { flags.eng = 1; Engine.engineOn(); }
     if (!flags.flash && introT >= 8.0) { flags.flash = 1; head.flash = 1; haptic('medium'); }
     bars.forEach((b, i) => { const at = 8.45 + i * 0.32; if (!b.done && introT >= at) { b.done = 1; Engine.clunk(); haptic('light'); } b.k = easeOut(range(introT, at, at + 0.25)); });
-    const od = band(introT, 6.62, 7.9, 0.3); $('#o-date').style.opacity = od.toFixed(3);
+    
     $('#skip').style.opacity = introT < 7 ? '0.6' : '0';
     if (introT >= 10.2) { introDone = true; document.body.classList.remove('locked'); $('#skip').remove(); }
   }
@@ -820,13 +820,9 @@ function frame() {
   Engine.fade(1 - range(p, 0.92, 1) * 0.7);
 
   // надписи
-  vis(O.hero, introDone ? 1 - range(p, 0.04, 0.09) : (started ? range(introT, 9.6, 10.2) : 0));
+
   vis(O.scroll, introDone ? (1 - range(p, 0.005, 0.03)) * (0.6 + 0.4 * Math.sin(time * 3)) : 0, 0);
-  vis(O.s0, band(p, 0.13, 0.24));
-  vis(O.s1, band(p, 0.26, 0.36));
-  vis(O.s2, band(p, 0.85, 0.93));
-  vis(O.s3, band(p, 0.395, 0.465));
-  vis(O.s4, band(p, 0.47, 0.535));
+
   const sp = range(p, 0.70, 0.76), sk = band(p, 0.70, 0.82);
   O.slogan.style.opacity = sk.toFixed(3);
   sl1.forEach((s, i) => s.classList.toggle('in', sp * 1.15 * (sl1.length + sl2.length) > i));

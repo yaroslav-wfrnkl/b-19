@@ -77,6 +77,8 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #credits{margin-top:60px;font-family:var(--mono);font-size:10px;line-height:1.7;color:#3d3d3d}
 #credits a{color:#555}
 
+#o-hero,#o-date,[id^=o-sub]{display:none!important}
+#o-scroll .chev{display:block;width:16px;height:16px;margin:-6px auto 0;border-right:2px solid rgba(255,255,255,.75);border-bottom:2px solid rgba(255,255,255,.75);transform:rotate(45deg)}
 #o-date{top:50%;transform:translateY(-50%);text-align:center}
 #o-date .d{font-size:clamp(26px,7.5vw,48px);font-weight:200;letter-spacing:.32em;color:#f3dca2;text-shadow:0 0 24px rgba(240,190,90,.45)}
 #o-date .t{margin-top:6px;font-size:clamp(54px,17vw,120px);font-weight:800;letter-spacing:-.02em;color:#fff;text-shadow:0 0 30px rgba(255,220,150,.35)}
@@ -132,7 +134,7 @@ window.CFG = {
 </div>
 
 <div class="ov" id="o-hero"><div class="k">06.12.2026</div><div class="n" id="heroAge">19</div><div class="nm" id="heroName"></div></div>
-<div class="ov" id="o-scroll">ЛИСТАЙ ↓</div>
+<div class="ov" id="o-scroll"><span class="chev"></span><span class="chev"></span></div>
 <div class="ov" id="o-date"><div class="d">06.12.2026</div><div class="t">00:00</div></div>
 <button id="skip">пропустить ›</button>
 <div id="flash"></div>
