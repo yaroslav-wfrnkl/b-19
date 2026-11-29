@@ -37,7 +37,7 @@ export function createPost(X) {
 
   /* ───── общие предметы для связок: монета и купюра ───── */
   const coinFace = tex(256, 256, (g) => {
-    const r = g.createRadialGradient(110, 100, 10, 128, 128, 128); r.addColorStop(0, '#fff2c0'); r.addColorStop(.55, '#e8b44c'); r.addColorStop(1, '#9a6a1c');
+    const r = g.createRadialGradient(110, 100, 10, 128, 128, 128); r.addColorStop(0, '#ffe08e'); r.addColorStop(.55, '#dca43c'); r.addColorStop(1, '#8c5c16');
     g.fillStyle = r; g.fillRect(0, 0, 256, 256);
     g.strokeStyle = 'rgba(110,70,15,.75)'; g.lineWidth = 7; g.beginPath(); g.arc(128, 128, 112, 0, 7); g.stroke();
     g.lineWidth = 2; g.beginPath(); g.arc(128, 128, 98, 0, 7); g.stroke();
@@ -235,7 +235,7 @@ export function createPost(X) {
     });
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.62), std({ color: 0xffffff, transparent: true, opacity: 0.08, roughness: 0.05, metalness: 0, envMapIntensity: 1.4, depthWrite: false })); glass.position.set(0, 1.62, 0.43); env.add(glass);
     const BP = []; const c = new THREE.Color();
-    for (let i = 0; i < 14; i++) { BP.push(V(-0.98 + i * (1.96 / 13), 3.05, 0.3)); BP.push(V(-0.98 + i * (1.96 / 13), 2.24, 0.34)); }
+    for (let i = 0; i < 14; i++) { BP.push(V(-0.98 + i * (1.96 / 13), 3.0, 0.35)); BP.push(V(-0.98 + i * (1.96 / 13), 2.19, 0.455)); }   // лампочки — на лицевых гранях, а не утоплены в корпус
     for (let i = 0; i < 7; i++) { BP.push(V(-0.86, 1.32 + i * 0.1, 0.49)); BP.push(V(0.86, 1.32 + i * 0.1, 0.49)); }
     const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.032, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }), BP.length);
     const dm = new THREE.Object3D(); BP.forEach((p, i) => { dm.position.copy(p); dm.updateMatrix(); bulbs.setMatrixAt(i, dm.matrix); bulbs.setColorAt(i, new THREE.Color(1, 1, 1)); }); env.add(bulbs);
