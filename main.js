@@ -8,6 +8,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+import { makeMascot } from './mascot.js';
+import { drawEyes, eyesLook } from './eyes2d.js';
 import { FontLoader } from 'three/addons/loaders/FontLoader.js';
 import { createPost } from './scenes.js';
 import { Burst, makeSlogan, makeFinal } from './fx.js';
@@ -297,18 +299,12 @@ let carLoaded = false;
 const wheels = [];                                          // оси колёс (крутим, пока едем)
 const tailMats = [];
 
-// фары и задние фонари: свечения + световые пятна на полу (без лишних источников света)
+// задние фонари: свечения (свет передних фар убран)
 const head = { glow: [], beams: [], tail: [], k: 0, flash: 0 };
-const beamTex = (() => { const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
-  for (let x = 0; x < 256; x++) { const t = x / 255, w = 10 + t * 54, a = Math.pow(1 - t, 1.6) * 0.9; const gr = g.createLinearGradient(0, 64 - w, 0, 64 + w); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(.5, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(x, 64 - w, 1, w * 2); }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 (function addLights() {
   const tex = radialTex([[0, 'rgba(255,255,255,1)'], [.25, 'rgba(220,235,255,.7)'], [1, 'rgba(0,0,0,0)']]);
   for (const z of [-1, 1]) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xdde8ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
-    s.position.set(1.77, 0.68, z * 0.64); s.scale.setScalar(0.32); carSpin.add(s); head.glow.push(s); s.layers.set(1);
-    const beam = new THREE.Mesh(new THREE.PlaneGeometry(8, 2.8), new THREE.MeshBasicMaterial({ map: beamTex, color: 0xdde8ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-    beam.rotation.x = -Math.PI / 2; beam.rotation.z = -z * 0.1; beam.position.set(2.0 + 4, 0.012, z * 0.95); carSpin.add(beam); head.beams.push(beam); beam.layers.set(1);
+    // свет фар убран (свечение и пятна на полу): без него машина загадочнее
     const t = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xff2030, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
     t.position.set(-2.16, 0.9, z * 0.62); t.scale.setScalar(0.22); carSpin.add(t); head.tail.push(t); t.layers.set(1);
   }
@@ -445,7 +441,7 @@ function robotHand(right) {
     wrist.rotation.set(o.wx || 0, (o.wy || 0) * s, (o.wz || 0) * s);
   }
   pose({});
-  return { root, wrist, pose };
+  return { root, wrist, pose, fingers };
 }
 
 /* ───────── телефон: кошелёк → график ───────── */
@@ -602,7 +598,7 @@ const Watch = (() => {
   function set(t) {                                   // t — секунды интро
     const s = t < 6 ? 54 + Math.floor(t) + clamp((t - Math.floor(t)) * 9) : 60;
     const sec = s / 60, min = (59 + s / 60) / 60, hr = (11 + 59 / 60 + s / 3600) / 12;
-    const vis = range(t, 0, 0.9);
+    const vis = 1;                                    // часы видны с первого кадра: они на руке маскота
     wm.forEach(([m, k]) => m.envMapIntensity = k * vis);
     const push = ease(range(t, 6.6, 7.7));
     glare.material.opacity = (0.55 + 0.25 * Math.sin(t * 2.3)) * vis * (t < 6.55 ? 0.55 : 1) + push * 0.6;
@@ -716,7 +712,10 @@ const handL = robotHand(false), handR = robotHand(true);
 rig.add(handL.root, handR.root);
 const phone = makePhone();
 handR.wrist.add(phone.grp);
-phone.grp.position.set(0.004, 0.132, -0.022);
+// телефон ниже по ладони, а кисть — на столько же выше: ладонь целиком за телефоном, под экраном не торчит «подставка»
+const PH_DROP = +(new URLSearchParams(location.search).get('phdrop') ?? 0.05);
+phone.grp.position.set(0.004, 0.132 - PH_DROP, -0.022);
+handR.fingers.forEach(segs => segs[0].parent.scale.setScalar(0.6));   // пальцы за телефоном не торчат над его верхом
 phone.grp.rotation.set(0, Math.PI, 0);
 rig.visible = false;
 
@@ -839,8 +838,8 @@ function camCar(p, portrait) {
 
 /* ───────── надписи ───────── */
 const O = { scroll: $('#o-scroll'), slogan: $('#o-slogan') };
-// слоган: слова проявляются, последнее слово «крутится» (крипте → бабках → кэше), «деньгах» собирается из букв, вспышка
-const Slogan = makeSlogan(O.slogan, CFG.SLOGAN_1, CFG.SLOGAN_2, CFG.SWAP || ['крипте', 'бабках', 'кэше'], () => haptic('heavy'));
+// слоган: слова проявляются, «в деньгах.» собирается из букв крупным золотом, вспышка, блик
+const Slogan = makeSlogan(O.slogan, CFG.SLOGAN_1, CFG.SLOGAN_2, CFG.SLOGAN_3, () => haptic('heavy'));
 $('#fName').dataset.text = CFG.NAME; $('#fAge').textContent = `${CFG.AGE} лет`;
 const Final = makeFinal($('#final'), $('#fName'), [$('#final .k'), $('#fAge')], () => haptic('heavy'));
 // вспышка с лучами на стыках сцен
@@ -928,6 +927,128 @@ let introStart = 0, introT = -1, introDone = false, lastFrameT = 0, frameBudget 
 const rt = { fps: 0, tier: 0, check: 0, off: false };
 const st = { mode: 'lock', cnt: 0, notif: 0, unlock: 0, chart: 0, grow: 0 };
 const glareEl = $('#glare');
+
+/* ───────── маскот JL перед часами: держит шар-кнопку, часы на левом запястье ─────────
+   Таймлайн интро: introT от 1 − PRE до 1 — «пролог» (стартовый кадр → маскот смотрит на часы, поднимает их,
+   камера подлетает), с introT = 1 — прежнее интро: часы показывают :55, пять тиков до полуночи и дальше как было. */
+const PRE = 2.4;
+const A_M = -0.85;                                      // с какой стороны камера смотрит на маскота (угол облёта часов)
+function orbitAt(t, portrait) {
+  // облёт часов: от стороны маскота к фронту часов (к блику), плавно с места
+  const R = lerp(0.125, 0.155, portrait) - 0.012 * clamp(t / 6);
+  const u = clamp((t - 0.1) / 6.9), a = lerp(A_M, 0.1, u * u * (3 - 2 * u) * 0.7 + u * 0.3);
+  return V(Math.sin(a) * R, 0.012 + R * 0.08, Math.cos(a) * R).add(W0);
+}
+const smoothstep = x => x * x * (3 - 2 * x);
+const EYE_K = 1.7;                                      // глаза крупнее, чем в приложении (там глобус на всё окно)
+const Masc = (() => {
+  const st = { m: null };
+  const eyesCv = document.createElement('canvas'); eyesCv.id = 'eyesCv';
+  eyesCv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5';
+  document.body.appendChild(eyesCv);
+  const eg = eyesCv.getContext('2d');
+  const _a = V(), _b = V(), _c = V(), _q0 = new THREE.Quaternion(), _q1 = new THREE.Quaternion();
+  let P1 = null, watchLocal = null, C0 = null, L0 = null, info = null;
+  function build() {
+    const m = makeMascot({ R: 0.14, env: ENV });
+    st.m = m; scene.add(m.root);
+    const R = m.R, yaw = A_M;
+    // где часы в итоге (W0) относительно шара: перед шаром, слева от центра, ниже глаз
+    const p1u = V(-0.30, 0.22, 1.40);
+    m.root.rotation.y = yaw;
+    m.root.position.copy(W0).sub(p1u.clone().multiplyScalar(R).applyAxisAngle(V(0, 1, 0), yaw));
+    m.root.updateMatrixWorld(true);
+    // часы на левом запястье в позе «держит шар»: циферблат наружу (к зрителю), 3 часа — к пальцам
+    const armA = V(-0.85, -1.30, -0.05), armB = V(-0.95, -3.6, -0.20);
+    const X = armA.clone().sub(armB).normalize();                 // к пальцам
+    let Z = V(0, -0.25, 1).normalize(); Z.sub(X.clone().multiplyScalar(Z.dot(X))).normalize();   // тыльная сторона запястья
+    const Y = new THREE.Vector3().crossVectors(Z, X);
+    const c = armA.clone().add(X.clone().multiplyScalar(-0.10));   // чуть ниже кисти
+    const wristHalf = 0.23 * 0.72;                                // полутолщина запястья, ед. шара
+    const dial = c.clone().add(Z.clone().multiplyScalar(wristHalf + 0.0335 / R - 0.023 / R + 0.004 / R));
+    // поза часов в системе unit (ед. шара): поворот (X,Y,Z), масштаб 1/R
+    watchLocal = new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(dial);
+    watchLocal.multiply(new THREE.Matrix4().makeScale(1 / R, 1 / R, 1 / R));
+    // поза шарнира P1: часы ровно в W0 с исходным поворотом
+    const W = new THREE.Matrix4().compose(W0, new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, -0.32, 0)), V(1, 1, 1));
+    const U = m.unit.matrixWorld.clone();
+    P1 = U.clone().invert().multiply(W).multiply(watchLocal.clone().invert());
+    // стартовая камера: перед маскотом
+    const fr = (x, y, z) => V(x, y, z).applyMatrix4(m.root.matrixWorld);
+    C0 = fr(0, 0.07, 1.30); L0 = fr(0, 0.07, 0);
+    info = { R };
+    window.__mascotBuildMs = m.buildMs; window.__mascotVerts = m.verts;
+  }
+  // пролог: T — секунды от стартового кадра (0 … PRE)
+  const Tof = t => t - (1 - PRE);
+  function pose(t) {
+    const m = st.m; if (!m) return;
+    const T = Tof(t), on = t < 1.0;
+    m.root.visible = on;
+    eg.clearRect(0, 0, eyesCv.width, eyesCv.height);
+    if (!on) { Watch.grp.position.copy(W0); Watch.grp.rotation.set(0.12, -0.32, 0); return; }
+    // левая рука поднимает часы к глазам
+    const k = smoothstep(clamp((T - 0.12) / 1.25));
+    const p0 = V(), s0 = V(), p1 = V(), s1 = V();
+    new THREE.Matrix4().decompose(p0, _q0, s0); P1.decompose(p1, _q1, s1);
+    // дуга: сначала вперёд, из-за шара к зрителю, потом к глазам — рука не проходит сквозь шар
+    const ctrl = V(p0.x - 0.15, p0.y + 0.55, p1.z + 1.6), u1 = 1 - k;
+    m.pivot.position.set(0, 0, 0).addScaledVector(p0, u1 * u1).addScaledVector(ctrl, 2 * u1 * k).addScaledVector(p1, k * k);
+    m.pivot.quaternion.copy(_q0.slerp(_q1, k));
+    m.pivot.updateMatrixWorld(true);
+    // часы — на шарнире
+    const Wm = m.pivot.matrixWorld.clone().multiply(watchLocal);
+    Wm.decompose(Watch.grp.position, Watch.grp.quaternion, _c);
+    Watch.grp.scale.setScalar(1);
+    // растворяются: шар и правая рука, потом левая рука
+    // растворяются в темноту: правая рука и шар, следом — левая (темнота ползёт от локтя к пальцам)
+    const kR = smoothstep(clamp((T - 0.55) / 0.9)), kL = smoothstep(clamp((T - 0.9) / 1.1)), fR = 1 - smoothstep(clamp((T - 0.45) / 0.6));
+    m.mats[1].set(kR); m.mats[0].set(kL); st.fadeR = fR;
+    for (const mm of [m.ball.material, m.ring.material]) { mm.transparent = fR < 1; mm.opacity = fR; mm.depthWrite = fR > 0.5; }
+    m.ball.visible = fR > 0.002; m.ring.visible = fR > 0.6; m.handR.visible = kR < 0.999; m.handL.visible = kL < 0.999;
+  }
+  function project(v) { const p = v.clone().project(camera); return [(p.x * 0.5 + 0.5) * eyesCv.width, (0.5 - p.y * 0.5) * eyesCv.height, p.z]; }
+  // камера пролога: от стартового кадра к часам (дальше — облёт orbitAt)
+  function cam(t, portrait) {
+    const m = st.m; if (!m) return;
+    const T = Tof(t);
+    const e = smoothstep(clamp((T - 0.25) / (PRE - 0.25)));
+    const ed = 1 - Math.pow(1 - e, 1.6);
+    const C1 = orbitAt(t, portrait);                        // подлетаем прямо на облёт — без остановки
+    camera.position.copy(C0).lerp(C1, ed);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(_a.copy(L0).lerp(Watch.grp.position, smoothstep(clamp((T - 0.1) / 1.6))));
+    camera.updateMatrixWorld(true);
+  }
+  // глаза — поверх кадра, как в приложении (2D); прячутся за шар
+  function eyes(t) {
+    const m = st.m; if (!m || t >= 1 || window.__noEyes) return null;
+    const T = Tof(t);
+    const dpr = renderer.getPixelRatio();
+    const W = Math.round(innerWidth * dpr), H = Math.round(innerHeight * dpr);
+    if (eyesCv.width !== W || eyesCv.height !== H) { eyesCv.width = W; eyesCv.height = H; }
+    camera.updateMatrixWorld(true); camera.updateProjectionMatrix();
+    const R = info.R, U = m.unit.matrixWorld;
+    const ec = V(0, 1.02, -0.30).applyMatrix4(U);
+    const [ex, ey] = project(ec);
+    // единица глаз = радиус шара на глубине глаз
+    const right = V(1, 0, 0).applyQuaternion(camera.quaternion).multiplyScalar(R);
+    const [ux] = project(ec.clone().add(right)); const u = Math.abs(ux - ex) * EYE_K;
+    const [bx, by] = project(V(0, 0, 0).applyMatrix4(U));
+    const [rx] = project(V(0, 0, 0).applyMatrix4(U).add(right)); const br = Math.abs(rx - bx) / Math.cos(Math.asin(Math.min(0.99, R / camera.position.distanceTo(V(0, 0, 0).applyMatrix4(U)))));
+    const [wx, wy] = project(Watch.grp.position);
+    const look = eyesLook(1 - clamp((T - 1.0) / 1.0));
+    const fade = st.fadeR ?? 1;
+    const lx = (wx - ex) / u, ly = (wy - ey) / u;
+    eg.save();
+    eg.beginPath(); eg.rect(0, 0, W, H); eg.arc(bx, by, br * fade + 0.001, 0, Math.PI * 2); eg.clip('evenodd');
+    drawEyes(eg, { x: ex, y: ey, u, open: look.open, show: look.show, lx, ly, glow: 1 });
+    eg.restore();
+    return { W, H, eyes: [ex, ey, u], ball: [bx, by, br], watch: [wx, wy], look: [lx, ly] };
+  }
+  st.build = build; st.pose = pose; st.camera = cam; st.eyes = eyes;
+  return st;
+})();
 const _p = V(0, 0, 0), _n = V(0, 0, 0), _u = V(0, 0, 0), _t = V(0, 0, 0);
 if (DEBUG) renderer.info.autoReset = false;
 function frame(nowMs) {
@@ -979,6 +1100,7 @@ function frame(nowMs) {
   if (started && !introDone) {
     introT = window.__introFreeze ?? (performance.now() - introStart) / 1000;
     Watch.set(introT);
+    if (Masc.m) Masc.pose(introT);
     if (!flags.mid && introT >= 6) { flags.mid = 1; haptic('heavy'); }
     glareEl.style.opacity = (introT < 7.7 ? Math.pow(range(introT, 7.05, 7.7), 1.5) : 1 - range(introT, 7.7, 8.9)).toFixed(3);
     if ($('#skip')) $('#skip').style.opacity = introT < 7 ? '0.6' : '0';
@@ -989,14 +1111,14 @@ function frame(nowMs) {
   // камера
   let fov;
   if (onWatch) {
-    const ua = clamp(introT / 7), a = lerp(-1.47, 0.1, 1 - (1 - ua) * (1 - ua)), R = lerp(0.125, 0.155, portrait) - 0.012 * clamp(introT / 6);
-    const orbit = V(Math.sin(a) * R, 0.012 + R * 0.08, Math.cos(a) * R).add(W0);
+    const orbit = orbitAt(introT, portrait);
     const g = Watch.glarePos(), push = ease(range(introT, 6.6, 7.7));
     const dir = orbit.clone().sub(g).normalize();
     camera.up.set(0, 1, 0);
     camera.position.copy(orbit.lerp(g.clone().add(dir.multiplyScalar(0.03)), push));
     camera.lookAt(_t.copy(W0).lerp(g, push));
     fov = lerp(30, 40, portrait);
+    if (introT < 1 && Masc.m) Masc.camera(introT, portrait);
   } else if (post) {
     camera.up.set(0, 1, 0);
     Post.update(q, dt, time, portrait, camera);
@@ -1031,7 +1153,8 @@ function frame(nowMs) {
   const drive = range(p, 0.105, 0.16);
   if (onWatch) {
     key.position.copy(W0).add(V(0.12, 0.2, 0.25)); key.target.position.copy(W0); key.distance = 2; key.angle = 0.5; key.penumbra = 0.6; key.decay = 1.5;
-    key.intensity = 0.35 * range(introT, 0, 0.9); rimA.intensity = rimB.intensity = 0; hemi.intensity = 0.18;
+    key.intensity = 0.35; rimA.intensity = rimB.intensity = 0; hemi.intensity = 0.18;
+    if (introT < 1) { key.position.copy(Watch.grp.position).add(V(0.12, 0.2, 0.25)); key.target.position.copy(Watch.grp.position); key.distance = 2.6; }
   } else if (!post) {
     const hero = introDone ? 1 : range(introT, 7.7, 8.6);
     // герой: почти только контровой свет сзади; в тоннеле — лампы над машиной
@@ -1073,6 +1196,7 @@ function frame(nowMs) {
     const wp = V(lerp(0.26, lerp(HP.rx, HP.rxP, portrait), up), lerp(-0.62, HP.ry, up), lerp(-0.28, HP.rz, up));
     const hq = new THREE.Quaternion().setFromEuler(new THREE.Euler(lerp(-0.2, HP.rrx, up) + lerp(0.3, 0, tilt), Math.PI + lerp(0.6, HP.rry, up), lerp(0.5, HP.rrz, up)));
     handR.pose(HP.rpose);
+    wp.add(V(0, PH_DROP, 0).applyQuaternion(hq));
     aimArm(handR, wp, hq, V(0.26, -0.62, -0.05), V(0.5, 0.2, -0.5));
     const on = range(p, 0.505, 0.525);
     st.unlock = ease(range(p, 0.545, 0.575));
@@ -1122,6 +1246,7 @@ function frame(nowMs) {
     billMesh.instanceMatrix.needsUpdate = true;
   }
 
+  window.__mascInfo = Masc.m && started && !introDone && !window.__skipDraw ? Masc.eyes(introT) : null;
   if (!(probe && probe.phase === 'base') && !window.__skipDraw) composer.render(dt);
   probeTick(nowMs);
 
@@ -1205,6 +1330,7 @@ function gate() {
 }
 gate();
 Promise.all([loadCar(k => { $('#load').textContent = `ЗАГРУЗКА ${Math.round(k * 100)}%`; }).then(ok => ok && mirror ? loadReflCar() : false), Watch.load(CFG.WATCH || 'models/watch.glb')]).then(() => {
+  if (RENDER) Masc.build();                  // маскот нужен только для запекания пролога
   // прогрев шейдеров: всё, что когда-нибудь появится, компилируем заранее (для экрана, буфера блума и отражения)
   const wv = Watch.grp.visible, rv = rig.visible, mv = mirror && mirror.visible;
   const bv = billMesh.visible; billMesh.visible = true;
@@ -1258,7 +1384,7 @@ else {
       if (!freeze) SIM.t += SIM.dt;
       const bl = $('#blow');
       return { t: +SIM.t.toFixed(4), intro: introDone ? -1 : +introT.toFixed(3), PP: +PP.toFixed(6), p: +p.toFixed(5), q: +q.toFixed(5),
-        hold: holdPP() < 1 - 1e-9, slogan: Slogan.playing, hap: window.__hap, blow: !!(bl && bl.classList.contains('on')), spin: +spin.toFixed(4), rainOn: billMesh.visible };
+        hold: holdPP() < 1 - 1e-9, slogan: Slogan.playing, hap: window.__hap, blow: !!(bl && bl.classList.contains('on')), spin: +spin.toFixed(4), rainOn: billMesh.visible, masc: window.__mascInfo || null };
     },
     state: () => ({ PP, p, q, introDone, spin }),
   };
@@ -1266,4 +1392,4 @@ else {
 const ray = new THREE.Raycaster(); ray.layers.enableAll();
 function pick(x, y) { ray.setFromCamera(new THREE.Vector2(x, y), camera); const h = ray.intersectObject(carSpin, true)[0]; if (!h) return null; const l = rig.worldToLocal(h.point.clone()); return [+l.x.toFixed(3), +l.y.toFixed(3), +l.z.toFixed(3), h.object.name.slice(0, 40)]; }
 window.__THREE = THREE;
-window.__dbg = { renderer, pick, HP, WHEEL, skipIntro: () => { introStart = performance.now() - 20000; }, setP: v => { pT = PP = p = v * CAR_END; }, go: v => { tgt = v; pT = PP = Math.min(v, 1); F = clamp((v - 1) / FIN_LEN); }, push, state: () => ({ PP, pT, p, q, tgt, F, hold: holdPP(), tier, DPR, aa: composer.renderTarget1.samples, mirror: mirrorOK }), applyTier: i => applyTier(i), Post, CAR_END, camera, scene, carSpin, rig, handL, handR, EYE, FWD, placeRig, phone };
+window.__dbg = { renderer, pick, HP, WHEEL, skipIntro: () => { introStart = performance.now() - 20000; }, setP: v => { pT = PP = p = v * CAR_END; }, go: v => { tgt = v; pT = PP = Math.min(v, 1); F = clamp((v - 1) / FIN_LEN); }, push, state: () => ({ PP, pT, p, q, tgt, F, hold: holdPP(), tier, DPR, aa: composer.renderTarget1.samples, mirror: mirrorOK }), applyTier: i => applyTier(i), Post, CAR_END, camera, scene, carSpin, rig, handL, handR, EYE, FWD, placeRig, phone, Watch, THREE };
