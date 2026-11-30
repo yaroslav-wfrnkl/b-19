@@ -100,7 +100,7 @@ const lastLE = v => { let lo = -1, hi = L - 1; while (lo < hi) { const m = (lo +
 
 /* ───────── надписи ───────── */
 const O = { scroll: $('#o-scroll'), slogan: $('#o-slogan') };
-const Slogan = makeSlogan(O.slogan, CFG.SLOGAN_1, CFG.SLOGAN_2, CFG.SWAP || ['крипте', 'бабках', 'кэше'], null);
+const Slogan = makeSlogan(O.slogan, CFG.SLOGAN_1, CFG.SLOGAN_2, CFG.SLOGAN_3, null);
 $('#fName').dataset.text = CFG.NAME; $('#fAge').textContent = `${CFG.AGE} лет`;
 const Final = makeFinal($('#final'), $('#fName'), [$('#final .k'), $('#fAge')], () => haptic('heavy'));
 $('#fSign').textContent = CFG.SIGN; $('#credits').innerHTML = CFG.CREDITS;
@@ -270,7 +270,7 @@ function tick(now) {
   if (DEBUG) dbgEl.textContent = `${mode} f${shown} s${s}/${L} k${k} tgt${tgt.toFixed(4)} pp${curPP().toFixed(4)} r${act.playbackRate.toFixed(2)} ${act.paused ? 'II' : '>'} ${M.src}`;
 }
 requestAnimationFrame(tick);
-skipEl.onclick = () => { if (mode === 'intro' && shown < 228) jump(228, true); };
+skipEl.onclick = () => { const to = M.skipTo || 228; if (mode === 'intro' && shown < to) jump(to, true); };
 
 /* ───────── вход: блокировка → загрузка фильма → ENGINE START ───────── */
 const Start = initStart(CFG.NAME, CFG.AGE);
@@ -328,7 +328,7 @@ const loadEl = $('#load');
     S.autoEnd = new Int32Array(L); for (let i = L - 1; i >= 0; i--) S.autoEnd[i] = S.auto[i] ? (i + 1 < L && S.auto[i + 1] ? S.autoEnd[i + 1] : i + 1) : i;
     const src = await pickSrc(); M.src = src.split('/').pop();
     await Promise.race([Start.loaded, new Promise(r => setTimeout(r, 2500))]);   // сначала картинка стартового экрана, потом фильм
-    const blob = await fetchBlob(src, k => { loadEl.textContent = `ЗАГРУЗКА ${Math.round(k * 100)}%`; });
+    const blob = await fetchBlob(src, k => { loadEl.textContent = `ЗАГРУЗКА ${Math.round(k * 100)}%`; Start.progress(k); });
     const url = URL.createObjectURL(blob);
     await Promise.all(vids.map(v => new Promise((res, rej) => {
       v.addEventListener('loadeddata', res, { once: true }); v.addEventListener('error', () => rej(v.error), { once: true }); v.src = url; v.load();
@@ -346,9 +346,10 @@ $('#engine').onclick = () => {
   // iOS разрешает запуск видео только из нажатия — «будим» оба элемента
   vids.forEach(v => { const pr = v.play(); if (pr) pr.then(() => v.pause()).catch(() => {}); });
   mode = 'launch';
-  // пролёт сквозь слои, потом фильм подхватывает те же часы с того же места
+  // глаза переводят взгляд на часы, надписи улетают — и фильм идёт с того же кадра (стартовый кадр = кадр 0)
   Start.launch(() => {
-    act.pause(); act.currentTime = fileT(F0); act.play().catch(() => {});
+    if (Math.abs(act.currentTime - fileT(F0)) > 0.02) act.currentTime = fileT(F0);
+    act.play().catch(() => {});
     mode = 'intro'; lastHap = F0; shown = F0; armFrames();
     const g = $('#gate'); g.style.transition = 'opacity .45s ease'; g.classList.add('gone'); document.body.classList.remove('locked');
     setTimeout(() => g.remove(), 700);

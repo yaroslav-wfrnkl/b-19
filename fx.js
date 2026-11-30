@@ -77,35 +77,33 @@ function blurIn(el, k) {
   el.style.filter = k >= 1 ? 'none' : `blur(${((1 - k) * 8).toFixed(2)}px)`;
 }
 
-/* ───────── слоган: слова → смена слова → «деньгах» из букв → вспышка ───────── */
-export function makeSlogan(root, line1, line2, swaps, onBurst) {
-  const l1 = root.querySelector('.l1'), l2 = root.querySelector('.l2');
-  l1.textContent = ''; l2.textContent = '';
+/* ───────── слоган: слова проявляются → «в деньгах.» собирается из букв → вспышка → блик по золоту ───────── */
+export function makeSlogan(root, line1, line2, line3, onBurst) {
+  const l1 = root.querySelector('.l1'), l2 = root.querySelector('.l2'), l3 = root.querySelector('.l3');
+  l1.textContent = ''; l2.textContent = ''; l3.textContent = '';
   const mk = (p, t, cls) => { const s = document.createElement('span'); s.className = cls; s.textContent = t; p.appendChild(s); return s; };
-  const w1 = line1.split(' ').map((w, i) => { if (i) l1.append(' '); return mk(l1, w, 'w'); });
-  const parts = line2.trim().split(' '), last = parts.pop();
-  const w2 = parts.map(w => { const s = mk(l2, w, 'w'); l2.append(' '); return s; });
-  const sw = mk(l2, swaps[0], 'w sw');                      // слово, которое крутится как барабан
-  const fin = document.createElement('span'); fin.className = 'fin'; l2.appendChild(fin);
-  const fl = letters(fin, last);
+  const words = (el, line) => line.split(' ').map((w, i) => { if (i) el.append(' '); return mk(el, w, 'w'); });
+  const w1 = words(l1, line1), w2 = words(l2, line2);
+  const fin = document.createElement('span'); fin.className = 'fin'; l3.appendChild(fin);
+  const fl = letters(fin, line3);
   const burst = new Burst(root, 'b-slogan');
-  const T_SWAP = 1.55, STEP = 0.42, T_FIN = T_SWAP + swaps.length * STEP, T_BURST = T_FIN + 0.55, T_END = T_FIN + 1.45;
-  let t = -1, fired = false;
+  const T_FIN = 1.75, T_BURST = T_FIN + 0.55, T_SHINE = T_FIN + 0.95, SHINE = 0.9, T_END = T_FIN + 2.05;
+  let t = -1, fired = false, geo = null;
+  // блик: косая светлая полоса проходит по всему слову (у каждой буквы свой фон — сдвигаем его на позицию буквы)
+  function shine(u) {
+    if (!geo) { const W = fin.offsetWidth || 1; geo = { W, off: fl.map(s => s.offsetLeft) }; }
+    const W = geo.W, k = smooth(u), shift = -1.8 * W + 1.6 * W * k;
+    fl.forEach((s, i) => {
+      s.style.backgroundSize = u > 0 && u < 1 ? `${(W * 3).toFixed(0)}px 100%, 100% 100%` : '0 0, 100% 100%';
+      s.style.backgroundPosition = `${(shift - geo.off[i]).toFixed(1)}px 0, 0 0`;
+    });
+  }
   function render() {
     w1.forEach((w, i) => blurIn(w, (t - i * 0.16) / 0.5));
     w2.forEach((w, i) => blurIn(w, (t - 1.0 - i * 0.12) / 0.45));
-    // смена слова: каждое въезжает снизу и уезжает вверх, как на барабане автомата
-    const j = Math.floor((t - T_SWAP) / STEP), u = ((t - T_SWAP) / STEP) - j;
-    if (t < T_SWAP || j >= swaps.length) { sw.style.display = 'none'; }
-    else {
-      sw.style.display = ''; if (sw.textContent !== swaps[j]) sw.textContent = swaps[j];
-      const inK = easeOut(u / 0.3), outK = smooth((u - 0.72) / 0.28);
-      sw.style.opacity = (inK * (1 - outK)).toFixed(3);
-      sw.style.transform = `translateY(${((1 - inK) * 0.55 - outK * 0.55).toFixed(3)}em)`;
-      sw.style.filter = `blur(${((1 - inK) * 6 + outK * 6).toFixed(2)}px)`;
-    }
     fin.style.display = t >= T_FIN - 0.05 ? '' : 'none';
     flyIn(fl, t, T_FIN, 0.05, 0.7);
+    if (t >= T_FIN) shine((t - T_SHINE) / SHINE);
     if (!fired && t >= T_BURST) { fired = true; burst.fire('gold', 1.4, 0.95); onBurst && onBurst(); }
   }
   return {
