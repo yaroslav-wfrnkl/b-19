@@ -143,3 +143,5 @@ export function makeFinal(root, nameEl, after, onBurst) {
     get t() { return t; },
   };
 }
+
+export { letters, flyIn, blurIn };

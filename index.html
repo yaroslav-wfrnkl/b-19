@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
+<link rel="preload" as="image" href="start/watch.jpg" fetchpriority="high">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <meta name="robots" content="noindex">
@@ -35,6 +36,28 @@ body.movie #gl{display:none}
 .count-lbl{font-family:var(--mono);font-size:11px;letter-spacing:.3em;color:var(--dim)}
 .lock-msg{margin-top:28px;font-size:14px;line-height:1.7;color:var(--dim)}
 #s-start{text-align:center}
+/* стартовый экран: кадр фильма + огни на двух глубинах + надписи */
+#s-start{position:fixed;inset:0;width:auto;overflow:hidden}
+#s-start.on{animation:none}
+.st-l{position:absolute;inset:0;pointer-events:none;will-change:transform,opacity}
+.st-watch{background:#000 url(start/watch.jpg) 50% 50%/cover no-repeat}
+@media (min-aspect-ratio:3/5){.st-watch{background-size:contain}}
+.bk{position:absolute;border-radius:50%;background:radial-gradient(circle,rgba(255,240,200,.95) 0,rgba(255,205,120,.5) 32%,rgba(255,170,60,0) 70%);mix-blend-mode:screen;opacity:var(--o);animation:bkDrift 12s ease-in-out infinite alternate,bkTw 3s ease-in-out infinite alternate}
+.bk.soft{background:radial-gradient(circle,rgba(255,216,150,.4) 0,rgba(255,190,100,.15) 45%,rgba(255,170,60,0) 70%)}
+@keyframes bkDrift{from{transform:translate3d(0,0,0)}to{transform:translate3d(var(--dx),var(--dy),0)}}
+@keyframes bkTw{from{opacity:calc(var(--o) * .4)}to{opacity:var(--o)}}
+.st-shade{background:linear-gradient(180deg,rgba(0,0,0,.9) 0,rgba(0,0,0,.62) 17%,rgba(0,0,0,0) 34%,rgba(0,0,0,0) 66%,rgba(0,0,0,.55) 80%,rgba(0,0,0,.85) 100%)}
+.st-top{position:absolute;left:0;right:0;top:calc(4.5svh + env(safe-area-inset-top));padding:0 16px;will-change:transform,opacity}
+#s-start .st-kicker{margin:0 0 12px}
+.st-name{font-size:clamp(46px,15vw,104px);font-weight:900;letter-spacing:-.05em;line-height:.92;margin:0;perspective:700px;text-shadow:0 8px 34px rgba(0,0,0,.75)}
+.st-name .fl{display:inline-block;will-change:transform,opacity}
+.st-age{margin-top:10px;font-size:clamp(14px,4.2vw,19px);font-weight:600;letter-spacing:.3em;color:var(--gold2);text-transform:uppercase;text-shadow:0 2px 14px rgba(0,0,0,.8)}
+.st-bottom{position:absolute;left:0;right:0;bottom:calc(4svh + env(safe-area-inset-bottom));will-change:transform,opacity}
+#s-start #engine{width:128px;height:128px;font-size:13px}
+#s-start .load{margin-top:22px}
+#s-start.anim .st-kicker,#s-start.anim .st-age,#s-start.anim #engine,#s-start.anim .load,#s-start.anim .st-l{opacity:0}
+#s-start.anim .st-name .fl{opacity:0}
+#mv{position:fixed;inset:0;z-index:0;transform-origin:50% 50%;will-change:transform}
 .st-kicker{font-family:var(--mono);font-size:12px;letter-spacing:.3em;color:var(--dim);margin-bottom:34px}
 #engine{width:168px;height:168px;border-radius:50%;margin:0 auto;position:relative;
   background:radial-gradient(circle at 50% 38%,#3a3a3a,#111 62%);box-shadow:0 0 0 6px #1a1a1a,0 0 0 8px #444,0 18px 40px rgba(0,0,0,.8),inset 0 2px 6px rgba(255,255,255,.15);
@@ -147,9 +170,19 @@ window.CFG = {
     <p class="lock-msg">Подарок откроется 6 декабря в 00:00.<br>Двигатель уже прогревается.</p>
   </div>
   <div class="g-screen" id="s-start">
-    <div class="st-kicker" id="stKicker">06.12 · 00:00</div>
-    <button id="engine" disabled><small>ENGINE</small>START<small>STOP</small></button>
-    <div class="load" id="load">ЗАГРУЗКА 0%</div>
+    <div class="st-l st-watch" id="stWatch"></div>
+    <div class="st-l" id="stFar"></div>
+    <div class="st-l" id="stNear"></div>
+    <div class="st-l st-shade" id="stShade"></div>
+    <div class="st-top" id="stTop">
+      <div class="st-kicker" id="stKicker">06.12 · 00:00</div>
+      <h1 class="st-name" id="stName"></h1>
+      <div class="st-age" id="stAge"></div>
+    </div>
+    <div class="st-bottom" id="stBottom">
+      <button id="engine" disabled><small>ENGINE</small>START<small>STOP</small></button>
+      <div class="load" id="load">ЗАГРУЗКА 0%</div>
+    </div>
   </div>
 </div>
 

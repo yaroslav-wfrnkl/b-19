@@ -2,6 +2,7 @@
    в максимальном качестве и собран в видео. Прокрутка двигает видео вперёд не быстрее, чем оно идёт само;
    анимации-«паузы» (колокол, барабаны, свечи, слоган) доигрываются сами. Слоган и финал — живой текст поверх. */
 import { makeSlogan, makeFinal } from './fx.js';
+import { initStart } from './start.js';
 
 const CFG = window.CFG;
 const $ = s => document.querySelector(s);
@@ -47,6 +48,7 @@ const vids = [0, 1].map(i => {
 let act = vids[0], sby = vids[1], sbyAt = -1, sbyOk = false;
 let M = null, FPS = 30, shown = 0, seeking = false;
 const fileT = f => (f + 0.5) / FPS;
+const F0 = 30;   // первый кадр фильма после затемнения — он же картинка стартового экрана
 function prep(f) {
   if (sbyAt === f) return;
   sbyAt = f; sbyOk = false; const v = sby;
@@ -85,7 +87,7 @@ function armFrames() {
 }
 
 /* ───────── сюжет ───────── */
-let S = null, L = 0, NE = 0, SEG = null, ENT = null;
+let S = null, L = 0, NE = 0, SEG = null, ENT = null, CUTS = [], zoomNow = 1;
 let mode = 'gate', k = 0, s = 0, tgt = 0, F = 0, inertia = 0, typed = false, entJ = -1, lastHap = -1, rush = -1, lastT = 0;
 const inSeg = (f, n) => f >= SEG[n][0] && f < SEG[n][1];
 const fileOf = i => i < NE ? SEG['e' + k][0] + i : SEG.main[0] + i - NE;
@@ -186,7 +188,7 @@ let backT = 0;
 function tick(now) {
   requestAnimationFrame(tick);
   const dt = Math.min(0.05, (now - lastT) / 1000 || 0); lastT = now;
-  if (!M || mode === 'gate') return;
+  if (!M || mode === 'gate' || mode === 'launch') return;
   if (!RVFC && !seeking) { const f = Math.floor(act.currentTime * FPS + 0.01); if (f !== shown) { shown = f; onFrame(); } }
   if (Math.abs(inertia) > 0.2) { push(inertia * dt * 60); inertia *= Math.exp(-dt * 3.2); } else inertia = 0;
 
@@ -247,6 +249,13 @@ function tick(now) {
     else if (s < lastHap) lastHap = s;
   } else if (mode === 'final') { setPlay(true, 1); prep(SEG.tail[0]); }
 
+  // «пролёт» на склейках сцен
+  let z = 1;
+  if (mode === 'story') for (const c of CUTS) {
+    if (s >= c.fo && s < c.cut) { const u = (s - c.fo) / Math.max(1, c.cut - c.fo); z = 1 + 0.22 * Math.pow(u, 2.2); }
+    else if (s >= c.cut && s < c.fe) { const u = (s - c.cut) / Math.max(1, c.fe - c.cut); z = 0.93 + 0.07 * (1 - Math.pow(1 - u, 3)); }
+  }
+  if (Math.abs(z - zoomNow) > 0.0005) { zoomNow = z; box.style.transform = z === 1 ? '' : `scale(${z.toFixed(4)})`; }
   // надписи
   const p = mode === 'story' || mode === 'final' ? S.p[s] : 0, post = (mode === 'story' || mode === 'final') && S.q[s] > 0;
   const sp = Math.max(0, s - (tick.sPrev ?? s)); tick.sPrev = s;
@@ -264,21 +273,22 @@ requestAnimationFrame(tick);
 skipEl.onclick = () => { if (mode === 'intro' && shown < 228) jump(228, true); };
 
 /* ───────── вход: блокировка → загрузка фильма → ENGINE START ───────── */
+const Start = initStart(CFG.NAME, CFG.AGE);
 const show = id => document.querySelectorAll('.g-screen').forEach(el => el.classList.toggle('on', el.id === id));
 const TARGET = Q.includes('lockdemo') ? Date.now() + 10000 : new Date(CFG.BIRTHDAY).getTime();
 const pad = n => String(n).padStart(2, '0');
 (function gate() {
   $('#lockTerm').textContent = `> пользователь: ${CFG.NAME.toUpperCase()}\n> статус: ещё ${CFG.AGE - 1}\n> до ${CFG.AGE} осталось:`;
-  $('#stKicker').textContent = `${CFG.NAME.toUpperCase()} · ${CFG.AGE}`;
+  $('#stKicker').textContent = '06.12.2026 · 00:00';
   if (CFG.LOCK && !PREVIEW && Date.now() < TARGET) {
     show('s-lock');
     const tickL = () => {
       const d = TARGET - Date.now();
-      if (d <= 0) { clearInterval(iv); haptic('heavy'); show('s-start'); return; }
+      if (d <= 0) { clearInterval(iv); haptic('heavy'); show('s-start'); Start.play(); return; }
       const sec = Math.floor(d / 1000); $('#count').textContent = `${pad(Math.floor(sec / 86400))}:${pad(Math.floor(sec / 3600) % 24)}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`;
     };
     const iv = setInterval(tickL, 250); tickL();
-  } else show('s-start');
+  } else { show('s-start'); Start.play(); }
 })();
 
 async function pickSrc() {
@@ -308,14 +318,22 @@ const loadEl = $('#load');
     FPS = M.fps; S = M.story; L = S.PP.length; NE = M.nE; SEG = M.seg; ENT = M.entries;
     S.auto = Uint8Array.from(S.auto, c => c === '1');
     S.blow = Uint8Array.from(S.blow, c => c === '1');
+    // переходы между сценами: перед склейкой камера «влетает» в темноту, новая сцена выплывает навстречу
+    const firstAt = (arr, v) => { for (let i = 0; i < L; i++) if (arr[i] >= v - 1e-6) return i; return L - 1; };
+    CUTS = [
+      { fo: firstAt(S.p, 0.975), cut: firstAt(S.q, 1e-4), fe: firstAt(S.q, 0.03) },                 // телефон → биржа
+      { fo: firstAt(S.q, (0.885) / 3), cut: firstAt(S.q, 1 / 3), fe: firstAt(S.q, (1.12) / 3) },     // биржа → автомат
+      { fo: firstAt(S.q, (1.885) / 3), cut: firstAt(S.q, 2 / 3), fe: firstAt(S.q, (2.13) / 3) },     // автомат → торт
+    ];
     S.autoEnd = new Int32Array(L); for (let i = L - 1; i >= 0; i--) S.autoEnd[i] = S.auto[i] ? (i + 1 < L && S.auto[i + 1] ? S.autoEnd[i + 1] : i + 1) : i;
     const src = await pickSrc(); M.src = src.split('/').pop();
+    await Promise.race([Start.loaded, new Promise(r => setTimeout(r, 2500))]);   // сначала картинка стартового экрана, потом фильм
     const blob = await fetchBlob(src, k => { loadEl.textContent = `ЗАГРУЗКА ${Math.round(k * 100)}%`; });
     const url = URL.createObjectURL(blob);
     await Promise.all(vids.map(v => new Promise((res, rej) => {
       v.addEventListener('loadeddata', res, { once: true }); v.addEventListener('error', () => rej(v.error), { once: true }); v.src = url; v.load();
     })));
-    act.currentTime = fileT(0);
+    act.currentTime = fileT(F0);
     loadEl.textContent = 'ГОТОВО';
     const b = $('#engine'); b.disabled = false; b.classList.add('ready');
   } catch (e) {
@@ -326,10 +344,15 @@ $('#engine').onclick = () => {
   if (mode !== 'gate' || !M) return;
   haptic('heavy');
   // iOS разрешает запуск видео только из нажатия — «будим» оба элемента
-  sby.play().then(() => sby.pause()).catch(() => {});
-  act.play().catch(() => {});
-  mode = 'intro'; lastHap = -1; armFrames();
-  $('#gate').classList.add('gone'); document.body.classList.remove('locked');
-  setTimeout(() => $('#gate').remove(), 1400);
+  vids.forEach(v => { const pr = v.play(); if (pr) pr.then(() => v.pause()).catch(() => {}); });
+  mode = 'launch';
+  // пролёт сквозь слои, потом фильм подхватывает те же часы с того же места
+  Start.launch(() => {
+    act.pause(); act.currentTime = fileT(F0); act.play().catch(() => {});
+    mode = 'intro'; lastHap = F0; shown = F0; armFrames();
+    const g = $('#gate'); g.style.transition = 'opacity .45s ease'; g.classList.add('gone'); document.body.classList.remove('locked');
+    setTimeout(() => g.remove(), 700);
+  });
 };
-if (DEBUG) window.__pl = { get mode() { return mode; }, get s() { return s; }, get shown() { return shown; }, get tgt() { return tgt; }, set tgt(v) { tgt = v; }, push, vids, get act() { return act; } };
+if (DEBUG) window.__start = Start;
+if (DEBUG) window.__pl = { goto(i) { mode = 'story'; k = 0; s = i; lastHap = i; tgt = S.PP[i]; jump(fileOf(i), false); }, get mode() { return mode; }, get s() { return s; }, get shown() { return shown; }, get tgt() { return tgt; }, set tgt(v) { tgt = v; }, push, vids, get act() { return act; } };
