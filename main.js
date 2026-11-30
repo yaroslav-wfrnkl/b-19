@@ -76,16 +76,21 @@ try { const gl = renderer.getContext(), s = gl.getInternalformatParameter(gl.REN
 // уровни качества от лучшего: плотность пикселей, MSAA, разрешение блума, разрешение отражения в полу.
 // стартуем с лучшего, на заставке меряем реальный fps и спускаемся, пока не станет плавно
 const TIERS = [
+  // сначала жертвуем эффектами (отражение в полу — это вся сцена второй раз, потом MSAA), чёткость — в последнюю очередь
   { dpr: 2.0, aa: 4, bloom: 1.0, mir: 0.5, scr: 2 },
-  { dpr: 1.6, aa: 4, bloom: 1.0, mir: 0.45, scr: 2 },
-  { dpr: 1.35, aa: 4, bloom: 0.8, mir: 0.4, scr: 1.5 },
-  { dpr: 1.2, aa: 2, bloom: 0.65, mir: 0.36, scr: 1.5 },
-  { dpr: 1.0, aa: 0, bloom: 0.5, mir: 0.36, scr: 1 },
-  { dpr: 1.0, aa: 0, bloom: 0.5, mir: 0, scr: 1 },
-  { dpr: 0.9, aa: 0, bloom: 0, mir: 0, scr: 1 },
-  { dpr: 0.8, aa: 0, bloom: 0, mir: 0, scr: 1 },
+  { dpr: 1.75, aa: 4, bloom: 1.0, mir: 0.45, scr: 2 },
+  { dpr: 1.5, aa: 4, bloom: 0.8, mir: 0.4, scr: 2 },
+  { dpr: 1.5, aa: 0, bloom: 0.65, mir: 0, scr: 1.5 },
+  { dpr: 1.25, aa: 0, bloom: 0.6, mir: 0, scr: 1.5 },
+  { dpr: 1.1, aa: 0, bloom: 0.5, mir: 0, scr: 1 },
+  { dpr: 1.0, aa: 0, bloom: 0, mir: 0, scr: 1 },
+  { dpr: 0.85, aa: 0, bloom: 0, mir: 0, scr: 1 },
 ];
-let tier = TIER_Q ? Math.min(7, +TIER_Q[1]) : HQ ? 1 : LOWQ ? 4 : 0;
+// флагманские видеокарты (Adreno 730+/Snapdragon 8 Gen 1+, Mali-G710+, Apple, дискретные) ниже уровня 1 не опускаем никогда
+const GPU = (() => { try { const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); return String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch (e) { return ''; } })();
+const STRONG = /Adreno[^0-9]*(7[3-9]\d|8\d\d)|Mali-G(7[7-9]|[7-9]\d\d)|Immortalis|Apple|Xclipse 9|NVIDIA|GeForce|Radeon/i.test(GPU);
+const FLOOR = STRONG ? 1 : 7;   // ниже какого уровня автонастройка не опустит
+let tier = TIER_Q ? Math.min(7, +TIER_Q[1]) : HQ ? 1 : LOWQ && !STRONG ? 4 : 0;
 let DPR = Math.min(devicePixelRatio || 1, TIERS[tier].dpr);
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight, false);
@@ -1025,45 +1030,47 @@ function frame(nowMs) {
     billMesh.instanceMatrix.needsUpdate = true;
   }
 
-  composer.render(dt);
+  if (!(probe && probe.phase === 'base')) composer.render(dt);
+  probeTick(nowMs);
 
   // адаптивное качество
   fpsT += dt; fpsN++;
   if (fpsT > 1.5) {
     const fps = fpsN / fpsT; fpsT = 0; fpsN = 0;
-    if (DEBUG) { const f = $('#fps'); f.style.display = 'block'; f.textContent = `${fps.toFixed(0)} fps · tier ${tier} · dpr ${DPR} · aa ${composer.renderTarget1.samples} · p ${p.toFixed(3)} · q ${q.toFixed(3)}`; }
+    if (DEBUG) { const f = $('#fps'); f.style.display = 'block'; f.textContent = `${fps.toFixed(0)}/${BASE.toFixed(0)} fps · tier ${tier} · dpr ${DPR}/${devicePixelRatio.toFixed(2)} · aa ${composer.renderTarget1.samples} · ${PROBE_LOG} · ${GPU.slice(0, 40)}`; }
     // во время показа: стабильно тормозит — на ступень ниже. Если ступень не помогла (браузер сам режет частоту
     // или упираемся не в видеокарту) — возвращаем качество и больше не трогаем
     if (introDone && !probe && !HQ && !TIER_Q && !rt.off) {
       if (rt.check) { if (--rt.check === 0 && fps < rt.fps * 1.15) { applyTier(rt.tier); rt.off = true; } }
-      else if (fps < 40) { if (++slowStreak >= 2 && tier < (fps < 22 ? TIERS.length - 1 : 4)) { slowStreak = 0; rt.fps = fps; rt.tier = tier; applyTier(tier + 1); rt.check = 2; } }
+      else if (fps < BASE * 0.68) { if (++slowStreak >= 2 && tier < Math.min(FLOOR, fps < BASE * 0.4 ? TIERS.length - 1 : 4)) { slowStreak = 0; rt.fps = fps; rt.tier = tier; applyTier(tier + 1); rt.check = 2; } }
       else slowStreak = 0;
     }
   }
 }
 
-// замер на заставке: рисуем настоящую сцену (машина + отражение + блум) и синхронно меряем, сколько кадр стоит видеокарте.
-// от частоты экрана/браузера это не зависит (Telegram и энергосбережение режут анимацию до 30 Гц — раньше это сбивало замер)
+// замер на заставке. Сначала — с какой частотой браузер вообще крутит кадры, ничего не рисуя (60, а в Telegram или
+// энергосбережении бывает 30) — это потолок. Потом рисуем настоящую сцену (машина + отражение + блум) и опускаем качество,
+// только если видеокарта не дотягивает до этого потолка. Если понижение не помогло — возвращаем: дело не в ней.
+let BASE = 60, PROBE_LOG = '';
 function startProbe() {
   if (HQ || TIER_Q) return probeDone();
-  probe = true; $('#load').textContent = 'НАСТРОЙКА ГРАФИКИ…';
-  setTimeout(runProbe, 80);
+  probe = { phase: 'warm', t: performance.now() + 300, n: 0, t0: 0, last: 0, prevFps: 0, prevTier: -1 };
+  $('#load').textContent = 'НАСТРОЙКА ГРАФИКИ…';
 }
-function frameMs(n) {
-  const gl = renderer.getContext(), px = new Uint8Array(4); let t = 0;
-  for (let i = 0; i < n; i++) { const t0 = performance.now(); composer.render(0.016); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); t += performance.now() - t0; }
-  return t / n;
-}
-async function runProbe() {
-  const wait = () => new Promise(r => setTimeout(r, 40));
-  if (mirror && mirrorOK) mirror.visible = true;
-  frameMs(2); await wait(); frameMs(2); await wait();            // прогрев: текстуры уезжают в видеокарту
-  for (let i = 0; i < 8; i++) {
-    const ms = frameMs(4);
-    if (ms <= 17 || tier >= TIERS.length - 1) break;
-    applyTier(tier + (ms > 45 ? 2 : 1)); if (mirror) mirror.visible = mirrorOK; await wait(); frameMs(1);
-  }
-  probeDone();
+function probeTick(now) {
+  if (!probe || now < probe.t) return;
+  if (document.hidden || (probe.n && now - probe.last > 300)) probe.n = 0;   // свернули / подвисло — окно заново
+  probe.last = now;
+  if (probe.n++ === 0) { probe.t0 = now; return; }
+  const span = now - probe.t0; if (span < (probe.phase === 'base' ? 500 : 800)) return;
+  const fps = (probe.n - 1) / (span / 1000); probe.n = 0;
+  if (probe.phase === 'warm') { probe.phase = 'base'; return; }                 // прогрев: текстуры уехали в видеокарту
+  if (probe.phase === 'base') { BASE = Math.max(24, Math.min(60, fps)); probe.phase = 'measure'; PROBE_LOG = 'b' + BASE.toFixed(0); probe.t = now + 120; return; }
+  PROBE_LOG += ` ${tier}:${fps.toFixed(0)}`;
+  if (fps >= BASE * 0.9 || tier >= FLOOR) return probeDone();
+  if (probe.prevFps && fps < probe.prevFps * 1.1) { applyTier(probe.prevTier); return probeDone(); }
+  probe.prevFps = fps; probe.prevTier = tier;
+  applyTier(Math.min(FLOOR, tier + (fps < BASE * 0.5 ? 2 : 1))); probe.t = now + 250;
 }
 function probeDone() { probe = null; $('#load').textContent = 'ГОТОВО'; const b = $('#engine'); b.disabled = false; b.classList.add('ready'); }
 function applyTier(i) {
