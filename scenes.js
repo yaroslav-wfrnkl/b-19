@@ -183,6 +183,7 @@ export function createPost(X) {
         return { pos, tgt, fov: lerp(44, FOLLOW.fov, fw), pf: lerp(1.55, FOLLOW.pf, fw) };
       },
       tap() { if (lastS > 0.6 && rung < 0) { ring(now); return true; } return false; },
+      hold(t) { return rung >= 0 && t - rung < 1.1 ? 0.88 : 1; },              // колокол звенит — дальше не листается
     };
   }
 
@@ -336,6 +337,7 @@ export function createPost(X) {
         return { pos, tgt, fov: lerp(lerp(42, FOLLOW.fov, w0), FOLLOW.fov, w1), pf: lerp(lerp(1.55, FOLLOW.pf, w0), FOLLOW.pf, w1) };
       },
       tap() { if (lastS > 0.25 && pulled < 0) { pull(now); return true; } return false; },
+      hold(t) { if (pulled < 0) return 1; if (jack < 0) return t - pulled > 7 ? 1 : 0.62; return t - jack < 0.9 ? 0.62 : 1; },   // пока крутятся барабаны
     };
   }
 
@@ -454,6 +456,7 @@ export function createPost(X) {
         return { pos, tgt, fov: lerp(42, FOLLOW.fov, w), pf: lerp(1.55, FOLLOW.pf, w) };
       },
       tap() { if (lastS > 0.3 && blown < 0) { blow(); return true; } return false; },
+      hold(t) { return blown >= 0 && t - blown < 1.6 ? 0.86 : 1; },            // свечи гаснут, летит конфетти
     };
   }
 
@@ -463,6 +466,8 @@ export function createPost(X) {
   const tmp = V();
   return {
     list,
+    // докуда сюжет может ехать прямо сейчас (в общей шкале прогресса): незавершённая анимация держит
+    holdPP(time, carEnd) { let cap = 1; list.forEach((S, i) => { const h = S.hold ? S.hold(time) : 1; if (h < 1) cap = Math.min(cap, carEnd + (i + h) / list.length * (1 - carEnd)); }); return cap; },
     update(q, dt, time, portrait, camera) {
       const idx = Math.min(list.length - 1, Math.floor(q * list.length));
       const s = clamp(q * list.length - idx);

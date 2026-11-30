@@ -14,11 +14,10 @@
   --top:calc(env(safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px) + var(--tg-safe-area-inset-top,0px));
 }
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{background:#000;color:var(--fg);font-family:var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden;-webkit-tap-highlight-color:transparent}
+html,body{background:#000;color:var(--fg);font-family:var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden;height:100%;overscroll-behavior:none;touch-action:none;-webkit-tap-highlight-color:transparent}
 body.locked{overflow:hidden;height:100svh}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #gl{position:fixed;inset:0;width:100vw;height:100svh;display:block;z-index:0;touch-action:pan-y}
-#track{position:relative;height:4100svh;z-index:1;pointer-events:none}
 .ov{position:fixed;left:0;right:0;z-index:5;pointer-events:none;opacity:0;padding:0 22px}
 
 /* ── вход ── */
@@ -62,7 +61,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #o-slogan span.c.in{opacity:1;transform:none;filter:none}
 
 /* ── финал ── */
-#final{position:relative;z-index:6;min-height:100svh;padding:16svh 24px 10svh;text-align:center;background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.55) 18%,rgba(0,0,0,.62))}
+#final{position:fixed;inset:0;overflow:hidden;visibility:hidden;transform:translate3d(0,100%,0);will-change:transform;z-index:6;padding:16svh 24px 10svh;text-align:center;background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.55) 18%,rgba(0,0,0,.62))}
 #final .k{font-family:var(--mono);font-size:12px;letter-spacing:.3em;color:var(--dim)}
 #final h1{font-size:clamp(46px,15vw,120px);font-weight:900;letter-spacing:-.05em;line-height:.9;margin:16px 0 8px}
 #final .age{font-size:clamp(16px,4.6vw,22px);letter-spacing:.24em;color:var(--gold);text-transform:uppercase}
@@ -152,7 +151,6 @@ window.CFG = {
 <div class="ov sub" id="o-sub3"></div>
 <div class="ov sub" id="o-sub4"></div>
 
-<div id="track"></div>
 <section id="final">
   <div class="k">06.12.2026</div>
   <h1 id="fName"></h1>

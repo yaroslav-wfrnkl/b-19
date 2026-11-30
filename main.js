@@ -14,6 +14,10 @@ import { createPost } from './scenes.js';
 // HDR-предохранитель. Зеркальный лак/стекло под точечным светом давали блик ярче предела 16-битного буфера (Inf),
 // а блум растаскивал такой пиксель белыми квадратами — те самые «кубики». Ограничиваем яркость до записи в буфер.
 THREE.ShaderChunk.opaque_fragment = THREE.ShaderChunk.opaque_fragment.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', 'gl_FragColor = vec4( min( outgoingLight, vec3( 300.0 ) ), diffuseColor.a );');
+// лишний свет на кузове: точечные лампы давали в зеркальном лаке белые пятна и «квадраты» на плоской крыше.
+// В лаке оставляем только отражения окружения (полосы, лампы тоннеля), прямые блики от ламп даёт лишь мягкий нижний слой краски
+for (const k in THREE.ShaderChunk) if (typeof THREE.ShaderChunk[k] === 'string' && THREE.ShaderChunk[k].includes('clearcoatSpecularDirect += ccIrradiance'))
+  THREE.ShaderChunk[k] = THREE.ShaderChunk[k].replace('clearcoatSpecularDirect += ccIrradiance', 'clearcoatSpecularDirect += 0.0 * ccIrradiance');
 
 /* Сюжет: часы → блик на стекле → Порше на подставке, подсветка сзади → старт → тоннель →
    камера у фары сбоку → через лобовое к водителю → телефон, кошелёк, слоган → камера ныряет в экран →
@@ -72,14 +76,14 @@ try { const gl = renderer.getContext(), s = gl.getInternalformatParameter(gl.REN
 // уровни качества от лучшего: плотность пикселей, MSAA, разрешение блума, разрешение отражения в полу.
 // стартуем с лучшего, на заставке меряем реальный fps и спускаемся, пока не станет плавно
 const TIERS = [
-  { dpr: 2.0, aa: 4, bloom: 1.0, mir: 0.5 },
-  { dpr: 1.6, aa: 4, bloom: 1.0, mir: 0.45 },
-  { dpr: 1.35, aa: 4, bloom: 0.8, mir: 0.4 },
-  { dpr: 1.2, aa: 2, bloom: 0.65, mir: 0.36 },
-  { dpr: 1.0, aa: 0, bloom: 0.5, mir: 0.36 },
-  { dpr: 1.0, aa: 0, bloom: 0.5, mir: 0 },
-  { dpr: 0.9, aa: 0, bloom: 0, mir: 0 },
-  { dpr: 0.8, aa: 0, bloom: 0, mir: 0 },
+  { dpr: 2.0, aa: 4, bloom: 1.0, mir: 0.5, scr: 2 },
+  { dpr: 1.6, aa: 4, bloom: 1.0, mir: 0.45, scr: 2 },
+  { dpr: 1.35, aa: 4, bloom: 0.8, mir: 0.4, scr: 1.5 },
+  { dpr: 1.2, aa: 2, bloom: 0.65, mir: 0.36, scr: 1.5 },
+  { dpr: 1.0, aa: 0, bloom: 0.5, mir: 0.36, scr: 1 },
+  { dpr: 1.0, aa: 0, bloom: 0.5, mir: 0, scr: 1 },
+  { dpr: 0.9, aa: 0, bloom: 0, mir: 0, scr: 1 },
+  { dpr: 0.8, aa: 0, bloom: 0, mir: 0, scr: 1 },
 ];
 let tier = TIER_Q ? Math.min(7, +TIER_Q[1]) : HQ ? 1 : LOWQ ? 4 : 0;
 let DPR = Math.min(devicePixelRatio || 1, TIERS[tier].dpr);
@@ -185,7 +189,8 @@ function radialTex(stops, size = 256) {
   g.putImageData(id, 0, 0);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-const floor = new THREE.Mesh(new THREE.CircleGeometry(80, 64), new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.66, metalness: 0.0, envMap: ENV, envMapIntensity: 0.05, transparent: true, opacity: 0.86 }));
+// пол матовый: никаких бликов от света за машиной (раньше под машиной горело светлое пятно)
+const floor = new THREE.Mesh(new THREE.CircleGeometry(80, 64), new THREE.MeshLambertMaterial({ color: 0x050506, transparent: true, opacity: 0.86 }));
 floor.rotation.x = -Math.PI / 2; scene.add(floor); floor.layers.set(1);
 let mirror = null, mirrorOK = !LOWQ && TIERS[tier].mir > 0;
 // отражение в полу размываем парой выборок — иначе яркие лампы в нём рассыпаются на пиксели
@@ -214,16 +219,16 @@ const turn = new THREE.Group(); stand.add(turn);            // вращающи�
   for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; g.beginPath(); g.moveTo(512 + Math.cos(a) * 120, 512 + Math.sin(a) * 120); g.lineTo(512 + Math.cos(a) * 500, 512 + Math.sin(a) * 500); g.stroke(); }
   for (const r of [120, 330, 500]) { g.beginPath(); g.arc(512, 512, r, 0, 7); g.stroke(); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(3.05, 96), new THREE.MeshStandardMaterial({ map: t, roughness: 0.3, metalness: 0.5, envMap: ENV, envMapIntensity: 0.12, transparent: true, opacity: 0.9 }));
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(3.05, 96), new THREE.MeshLambertMaterial({ map: t, transparent: true, opacity: 0.9 }));   // матовый — без светлого пятна под машиной
   disc.rotation.x = -Math.PI / 2; disc.position.y = 0.004; turn.add(disc);
   const ring = new THREE.Mesh(new THREE.RingGeometry(3.05, 3.1, 128), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.1, 1.05, 1.0), transparent: true, opacity: 0.55 }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = 0.006; stand.add(ring);
 }
 const BACK = V(-7.6, 1.4, -5.3);                             // свет за машиной (видно с камеры героя ровно за ней)
 const backGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1.0, 0.94, 0.86), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
-backGlow.position.copy(BACK); backGlow.scale.setScalar(6.5); stand.add(backGlow);
+backGlow.position.copy(BACK); backGlow.scale.setScalar(6.5); stand.add(backGlow); backGlow.layers.set(1);   // слой 1: в зеркале пола не отражается
 const backCore = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1.6, 1.5, 1.35), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
-backCore.position.set(BACK.x, 0.82, BACK.z); backCore.scale.setScalar(1.6); stand.add(backCore);   // яркое ядро — за кузовом: сквозь стёкла оно светилось белыми «квадратами»
+backCore.position.set(BACK.x, 0.82, BACK.z); backCore.scale.setScalar(1.6); stand.add(backCore); backCore.layers.set(1);   // яркое ядро — за кузовом: сквозь стёкла оно светилось белыми «квадратами»
 
 // тоннель: стены и потолок стоят, «едут» только лампы, разметка и рёбра
 const TUN = { half: 7.4, h: 6.0, span: 128 };
@@ -288,11 +293,11 @@ const beamTex = (() => { const c = document.createElement('canvas'); c.width = 2
   const tex = radialTex([[0, 'rgba(255,255,255,1)'], [.25, 'rgba(220,235,255,.7)'], [1, 'rgba(0,0,0,0)']]);
   for (const z of [-1, 1]) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xdde8ff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
-    s.position.set(1.77, 0.68, z * 0.64); s.scale.setScalar(0.32); carSpin.add(s); head.glow.push(s);
+    s.position.set(1.77, 0.68, z * 0.64); s.scale.setScalar(0.32); carSpin.add(s); head.glow.push(s); s.layers.set(1);
     const beam = new THREE.Mesh(new THREE.PlaneGeometry(8, 2.8), new THREE.MeshBasicMaterial({ map: beamTex, color: 0xdde8ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-    beam.rotation.x = -Math.PI / 2; beam.rotation.z = -z * 0.1; beam.position.set(2.0 + 4, 0.012, z * 0.95); carSpin.add(beam); head.beams.push(beam);
+    beam.rotation.x = -Math.PI / 2; beam.rotation.z = -z * 0.1; beam.position.set(2.0 + 4, 0.012, z * 0.95); carSpin.add(beam); head.beams.push(beam); beam.layers.set(1);
     const t = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: 0xff2030, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
-    t.position.set(-2.16, 0.9, z * 0.62); t.scale.setScalar(0.22); carSpin.add(t); head.tail.push(t);
+    t.position.set(-2.16, 0.9, z * 0.62); t.scale.setScalar(0.22); carSpin.add(t); head.tail.push(t); t.layers.set(1);
   }
 })();
 const _hf = V(), _hc = V();
@@ -445,8 +450,10 @@ const CHART_BG = '#020805';
 const CANDLES = (() => { let s = 1906; const rnd = () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   const out = []; let prev = 1; for (let i = 0; i < 16; i++) { const base = 1 + i * 0.05 + Math.sin(i * 1.7) * 0.05; const cl = base * (1 + (rnd() - 0.5) * 0.08); out.push({ o: prev, c: cl, h: Math.max(prev, cl) * (1 + rnd() * 0.03), l: Math.min(prev, cl) * (1 - rnd() * 0.03) }); prev = cl; } return out; })();
 const Wallet = (() => {
-  const W = 540, H = 1170; const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const W = 540, H = 1170; let K = 1; const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+  // экран рисуем в K раз плотнее (рисование — в тех же координатах 540×1170): на сильных телефонах K = 2, иначе он мылится при подлёте
+  function setScale(k) { if (k === K) return; K = k; c.width = Math.round(W * K); c.height = Math.round(H * K); g.setTransform(K, 0, 0, K, 0, 0); tex.dispose(); last = ''; }
   const F = '"Helvetica Neue",Helvetica,Arial,sans-serif';
   const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
   const money = v => '$' + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -534,8 +541,8 @@ const Wallet = (() => {
     });
   }
   function draw(st) {
-    const key = [st.mode, st.cnt.toFixed(3), st.notif.toFixed(3), st.unlock.toFixed(3), st.chart.toFixed(3)].join('|');
-    const counting = st.cnt > 0 && st.cnt < 1, tNow = performance.now();
+    const key = [st.mode, st.cnt.toFixed(3), st.notif.toFixed(3), st.unlock.toFixed(3), st.chart.toFixed(3), st.chart > 0 ? st.grow.toFixed(3) : 0].join('|');
+    const counting = (st.cnt > 0 && st.cnt < 1) || (st.chart > 0 && st.grow > 0 && st.grow < 1), tNow = performance.now();
     if (key === last && !counting) return;
     if (counting && key.split('|')[0] === last.split('|')[0] && tNow - lastDraw < 50) return;   // перерисовка не чаще 20 раз в секунду
     last = key; lastDraw = tNow;
@@ -546,8 +553,9 @@ const Wallet = (() => {
     if (st.chart > 0) { g.save(); g.globalAlpha = st.chart; chart(st.grow); g.restore(); }
     tex.needsUpdate = true;
   }
-  return { tex, draw };
+  return { tex, draw, setScale };
 })();
+Wallet.setScale(TIERS[tier].scr);
 function makePhone() {
   const grp = new THREE.Group();
   const body = new THREE.Mesh(new RoundedBoxGeometry(0.0745, 0.1585, 0.0083, 4, 0.0098), new THREE.MeshStandardMaterial({ color: 0x46464a, metalness: 0.95, roughness: 0.3, envMap: ENV, envMapIntensity: 0.6 }));
@@ -780,10 +788,42 @@ const CAR_END = 0.67;   // доля ленты под историю с Порш
 const veilEl = $('#veil');
 
 /* ───────── управление ───────── */
-const track = $('#track');
 let pT = 0, PP = 0, p = 0, q = 0, post = false;
-function readScroll() { const max = track.offsetHeight - innerHeight; pT = clamp(scrollY / Math.max(1, max)); }
-addEventListener('scroll', readScroll, { passive: true });
+/* Прокрутка своя: страница не скроллится, жесты двигают «желаемый» прогресс tgt.
+   tgt не может убежать дальше того, что уже показано (PP + LEAD), и не проходит сквозь незавершённые анимации
+   (колокол, барабаны автомата, задувание свечей). Финальный экран выезжает только после торта. */
+const SCREENS = 40;            // весь сюжет ≈ 40 экранов прокрутки, как раньше
+const LEAD = 0.02;             // насколько жест может опережать картинку (≈ секунда анимации)
+const FIN_LEN = 0.02;          // «длина» выезда финального экрана
+const finEl = $('#final');
+let tgt = 0, F = 0, inertia = 0, typed = false;
+function holdPP() { return Post.holdPP(clock.elapsedTime, CAR_END); }
+function push(dy) {
+  if (!started || !introDone || !dy) return;
+  if (F > 0.995) {                                         // финал на экране: сначала листаем его самого
+    const before = finEl.scrollTop;
+    if (dy > 0 || before > 0) { finEl.scrollTop = before + dy; if (finEl.scrollTop !== before || dy > 0) return; }
+  }
+  const d = dy / (innerHeight * SCREENS);
+  if (d > 0) {
+    const hold = holdPP(), finOK = PP >= 0.999 && hold >= 1;
+    const top = finOK ? 1 + FIN_LEN : Math.min(1, PP + LEAD, hold);
+    if (tgt < top) tgt = Math.min(top, tgt + d);
+  } else tgt = Math.max(0, tgt + d);
+}
+addEventListener('wheel', e => { e.preventDefault(); push(e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? innerHeight : 1)); }, { passive: false });
+let tY = null, tT = 0, tV = 0;
+addEventListener('touchstart', e => { tY = e.touches[0].clientY; tT = performance.now(); tV = 0; inertia = 0; }, { passive: true });
+addEventListener('touchmove', e => {
+  if (tY === null) return; e.preventDefault();
+  const y = e.touches[0].clientY, now = performance.now(), dy = tY - y; tY = y;
+  tV = lerp(tV, dy / Math.max(1, now - tT), 0.4); tT = now; push(dy * 1.2);
+}, { passive: false });
+addEventListener('touchend', () => { if (tY !== null && performance.now() - tT < 90) inertia = tV * 16.7 * 1.2; tY = null; }, { passive: true });
+addEventListener('keydown', e => {
+  const k = { ArrowDown: 1, PageDown: 3, ' ': 3, ArrowUp: -1, PageUp: -3 }[e.key]; if (!k) return;
+  e.preventDefault(); inertia = k * innerHeight * 0.03;
+});
 let spin = -0.6, spinTarget = Math.PI * 2, tapStart = null;
 canvas.addEventListener('pointerdown', e => { tapStart = { x: e.clientX, y: e.clientY }; });
 addEventListener('pointerup', e => {
@@ -798,19 +838,23 @@ addEventListener('pointerup', e => {
 const tapRay = new THREE.Raycaster(); tapRay.layers.enableAll();
 
 /* ───────── финал ───────── */
-let typed = false;
-new IntersectionObserver(es => es.forEach(e => {
-  coinsOn = e.isIntersecting;
-  if (e.isIntersecting && !typed) {
+function finalFrame(dt) {
+  const ft = clamp((tgt - 1) / FIN_LEN);
+  F += (ft - F) * (1 - Math.exp(-dt * 5)); if (Math.abs(ft - F) < 0.0005) F = ft;
+  finEl.style.transform = `translate3d(0, ${((1 - ease(F)) * 100).toFixed(2)}%, 0)`;
+  finEl.style.visibility = F > 0.001 ? 'visible' : 'hidden';
+  coinsOn = F > 0.3;
+  if (F > 0.3 && !typed) {
     typed = true; haptic('success');
     const el = $('#fTxt'), txt = CFG.GREETING; let i = 0;
     (function step() { el.textContent = txt.slice(0, ++i); if (i < txt.length) setTimeout(step, txt[i - 1] === '\n' ? 260 : 26); })();
   }
-}), { threshold: 0.25 }).observe($('#final'));
+}
 
 /* ───────── главный цикл ───────── */
 let started = false, clock = new THREE.Clock(), fpsT = 0, fpsN = 0, slowStreak = 0, flags = {};
-let introStart = 0, introT = -1, introDone = false, lastFrameT = 0, frameBudget = 0, travel = 0, wheelAng = 0, startFx = 0, probe = null, runSteps = 0;
+let introStart = 0, introT = -1, introDone = false, lastFrameT = 0, frameBudget = 0, travel = 0, wheelAng = 0, startFx = 0, probe = null;
+const rt = { fps: 0, tier: 0, check: 0, off: false };
 const st = { mode: 'lock', cnt: 0, notif: 0, unlock: 0, chart: 0, grow: 0 };
 const glareEl = $('#glare');
 const _p = V(0, 0, 0), _n = V(0, 0, 0), _u = V(0, 0, 0), _t = V(0, 0, 0);
@@ -823,8 +867,12 @@ function frame(nowMs) {
   if (DEBUG) { window.__info = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, progs: renderer.info.programs.length, tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries }; renderer.info.reset(); }
   const dt = Math.min(clock.getDelta(), 0.05), time = clock.elapsedTime;
   // сюжет не обгоняет зрителя: даже при резком свайпе идёт со своей скоростью
+  if (Math.abs(inertia) > 0.2) { push(inertia * dt * 60); inertia *= Math.exp(-dt * 3.2); } else inertia = 0;
+  pT = Math.min(tgt, 1);
   const vmax = PP < CAR_END ? ((p > 0.38 && p < 0.84) ? 0.034 : 0.05) * CAR_END : 0.021;
   PP += clamp((pT - PP) * (1 - Math.exp(-dt * 2.4)), -vmax * dt * 1.6, vmax * dt);
+  PP = Math.min(PP, holdPP());                                   // анимация не закончилась — дальше не едем
+  finalFrame(dt);
   p = clamp(PP / CAR_END); q = clamp((PP - CAR_END) / (1 - CAR_END));
   const wasPost = post; post = PP > CAR_END;
   if (wasPost && !post) Post.leave();
@@ -978,46 +1026,53 @@ function frame(nowMs) {
   }
 
   composer.render(dt);
-  probeTick(nowMs);
 
   // адаптивное качество
   fpsT += dt; fpsN++;
   if (fpsT > 1.5) {
     const fps = fpsN / fpsT; fpsT = 0; fpsN = 0;
     if (DEBUG) { const f = $('#fps'); f.style.display = 'block'; f.textContent = `${fps.toFixed(0)} fps · tier ${tier} · dpr ${DPR} · aa ${composer.renderTarget1.samples} · p ${p.toFixed(3)} · q ${q.toFixed(3)}`; }
-    // во время показа: если стабильно тормозит — на ступень ниже (не больше 4 раз за показ)
-    if (introDone && !probe && !HQ && !TIER_Q && fps < 42) { if (++slowStreak >= 2) { slowStreak = 0; if (runSteps++ < 4) applyTier(tier + 1); } } else slowStreak = 0;
+    // во время показа: стабильно тормозит — на ступень ниже. Если ступень не помогла (браузер сам режет частоту
+    // или упираемся не в видеокарту) — возвращаем качество и больше не трогаем
+    if (introDone && !probe && !HQ && !TIER_Q && !rt.off) {
+      if (rt.check) { if (--rt.check === 0 && fps < rt.fps * 1.15) { applyTier(rt.tier); rt.off = true; } }
+      else if (fps < 40) { if (++slowStreak >= 2 && tier < (fps < 22 ? TIERS.length - 1 : 4)) { slowStreak = 0; rt.fps = fps; rt.tier = tier; applyTier(tier + 1); rt.check = 2; } }
+      else slowStreak = 0;
+    }
   }
 }
 
-// замер на заставке: рендерим реальную сцену (машина + отражение + блум) и спускаемся по уровням, пока не станет ≥52 fps.
-// если понижение не помогает (экран/браузер сам режет частоту) — возвращаем прежний уровень: дело не в видеокарте
+// замер на заставке: рисуем настоящую сцену (машина + отражение + блум) и синхронно меряем, сколько кадр стоит видеокарте.
+// от частоты экрана/браузера это не зависит (Telegram и энергосбережение режут анимацию до 30 Гц — раньше это сбивало замер)
 function startProbe() {
   if (HQ || TIER_Q) return probeDone();
-  probe = { t: performance.now() + 450, n: 0, t0: 0, last: 0, steps: 0, prevFps: 0, prevTier: tier };
-  $('#load').textContent = 'НАСТРОЙКА ГРАФИКИ…';
+  probe = true; $('#load').textContent = 'НАСТРОЙКА ГРАФИКИ…';
+  setTimeout(runProbe, 80);
+}
+function frameMs(n) {
+  const gl = renderer.getContext(), px = new Uint8Array(4); let t = 0;
+  for (let i = 0; i < n; i++) { const t0 = performance.now(); composer.render(0.016); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); t += performance.now() - t0; }
+  return t / n;
+}
+async function runProbe() {
+  const wait = () => new Promise(r => setTimeout(r, 40));
+  if (mirror && mirrorOK) mirror.visible = true;
+  frameMs(2); await wait(); frameMs(2); await wait();            // прогрев: текстуры уезжают в видеокарту
+  for (let i = 0; i < 8; i++) {
+    const ms = frameMs(4);
+    if (ms <= 17 || tier >= TIERS.length - 1) break;
+    applyTier(tier + (ms > 45 ? 2 : 1)); if (mirror) mirror.visible = mirrorOK; await wait(); frameMs(1);
+  }
+  probeDone();
 }
 function probeDone() { probe = null; $('#load').textContent = 'ГОТОВО'; const b = $('#engine'); b.disabled = false; b.classList.add('ready'); }
-function probeTick(now) {
-  if (!probe || now < probe.t) return;
-  if (document.hidden || (probe.n && now - probe.last > 250)) probe.n = 0;   // вкладку свернули / подвисло — окно заново
-  probe.last = now;
-  if (probe.n++ === 0) { probe.t0 = now; return; }
-  const span = now - probe.t0; if (span < 700) return;
-  const fps = (probe.n - 1) / (span / 1000);
-  if (probe.prevFps && fps < probe.prevFps * 1.12 && fps > 25) { applyTier(probe.prevTier); return probeDone(); }
-  if (fps < 52 && tier < TIERS.length - 1 && probe.steps < 7) {
-    probe.prevFps = fps; probe.prevTier = tier; probe.steps++;
-    applyTier(tier + (fps < 30 ? 2 : 1)); probe.t = now + 350; probe.n = 0;
-  } else probeDone();
-}
 function applyTier(i) {
   tier = Math.max(0, Math.min(TIERS.length - 1, i)); const t = TIERS[tier], aa = Math.min(t.aa, MSAA_MAX);
   DPR = Math.min(devicePixelRatio || 1, t.dpr);
   renderer.setPixelRatio(DPR); renderer.setSize(innerWidth, innerHeight, false);
   [composer.renderTarget1, composer.renderTarget2].forEach(r => { if (r.samples !== aa) { r.samples = aa; r.dispose(); } });
   composer.setPixelRatio(DPR); composer.setSize(innerWidth, innerHeight);
-  bloom.enabled = t.bloom > 0; fitBloom();
+  bloom.enabled = t.bloom > 0; fitBloom(); Wallet.setScale(t.scr);
   if (mirror && mirrorOK) {
     if (t.mir > 0) { const r = mirror.getRenderTarget(); if (r.samples !== aa) { r.samples = aa; r.dispose(); } r.setSize(Math.round(innerWidth * DPR * t.mir), Math.round(innerHeight * DPR * t.mir)); }
     else { mirrorOK = false; mirror.visible = false; floor.material.opacity = 1; floor.material.transparent = false; }
@@ -1028,7 +1083,7 @@ function resize() {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight);
   const mk = TIERS[tier].mir; if (mirror && mirrorOK && mk > 0) mirror.getRenderTarget().setSize(Math.round(innerWidth * DPR * mk), Math.round(innerHeight * DPR * mk));
-  fitBloom(); readScroll();
+  fitBloom();
 }
 addEventListener('resize', resize);
 
@@ -1066,7 +1121,7 @@ $('#engine').onclick = () => {
   started = true; haptic('heavy');
   introStart = performance.now(); introT = 0;
   $('#gate').classList.add('gone');
-  scrollTo(0, 0); readScroll();
+  tgt = pT = PP = 0;
   setTimeout(() => $('#gate').remove(), 1400);
 };
 $('#skip').onclick = () => { if (!introDone) introStart = performance.now() - 7600; };
@@ -1074,4 +1129,4 @@ requestAnimationFrame(frame);
 const ray = new THREE.Raycaster(); ray.layers.enableAll();
 function pick(x, y) { ray.setFromCamera(new THREE.Vector2(x, y), camera); const h = ray.intersectObject(carSpin, true)[0]; if (!h) return null; const l = rig.worldToLocal(h.point.clone()); return [+l.x.toFixed(3), +l.y.toFixed(3), +l.z.toFixed(3), h.object.name.slice(0, 40)]; }
 window.__THREE = THREE;
-window.__dbg = { renderer, pick, HP, WHEEL, skipIntro: () => { introStart = performance.now() - 20000; }, setP: v => { pT = PP = p = v * CAR_END; }, go: v => { const max = track.offsetHeight - innerHeight; scrollTo(0, v * max); pT = PP = v; }, state: () => ({ PP, pT, p, q, sy: scrollY, max: track.offsetHeight - innerHeight, tier, DPR, aa: composer.renderTarget1.samples, mirror: mirrorOK }), applyTier: i => applyTier(i), Post, CAR_END, camera, scene, carSpin, rig, handL, handR, EYE, FWD, placeRig, phone };
+window.__dbg = { renderer, pick, HP, WHEEL, skipIntro: () => { introStart = performance.now() - 20000; }, setP: v => { pT = PP = p = v * CAR_END; }, go: v => { tgt = v; pT = PP = Math.min(v, 1); F = clamp((v - 1) / FIN_LEN); }, push, state: () => ({ PP, pT, p, q, tgt, F, hold: holdPP(), tier, DPR, aa: composer.renderTarget1.samples, mirror: mirrorOK }), applyTier: i => applyTier(i), Post, CAR_END, camera, scene, carSpin, rig, handL, handR, EYE, FWD, placeRig, phone };
