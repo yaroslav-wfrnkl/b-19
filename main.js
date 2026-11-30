@@ -11,6 +11,10 @@ import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
 import { FontLoader } from 'three/addons/loaders/FontLoader.js';
 import { createPost } from './scenes.js';
 
+// HDR-предохранитель. Зеркальный лак/стекло под точечным светом давали блик ярче предела 16-битного буфера (Inf),
+// а блум растаскивал такой пиксель белыми квадратами — те самые «кубики». Ограничиваем яркость до записи в буфер.
+THREE.ShaderChunk.opaque_fragment = THREE.ShaderChunk.opaque_fragment.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', 'gl_FragColor = vec4( min( outgoingLight, vec3( 300.0 ) ), diffuseColor.a );');
+
 /* Сюжет: часы → блик на стекле → Порше на подставке, подсветка сзади → старт → тоннель →
    камера у фары сбоку → через лобовое к водителю → телефон, кошелёк, слоган → камера ныряет в экран →
    свечи графика (биржа) → монета из колокола → слот-машина → купюра → торт → поздравление.
@@ -58,8 +62,27 @@ function haptic(k) {
 
 /* ───────── рендер ───────── */
 const canvas = $('#gl');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-let DPR = Math.min(devicePixelRatio || 1, IS_MOBILE ? 1.5 : 1.75);
+// сглаживание — своё: MSAA в HDR-буфере постобработки (у холста оно при постобработке бесполезно)
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+const HQ = Q.includes('hq'), TIER_Q = Q.match(/tier=(\d)/);
+const LOWQ = IS_MOBILE && (navigator.hardwareConcurrency || 4) <= 4;
+// сколько сэмплов MSAA видеокарта реально умеет для RGBA16F (бывает и ноль — тогда без MSAA, но не чёрный экран)
+let MSAA_MAX = 0;
+try { const gl = renderer.getContext(), s = gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES); if (s && s.length) MSAA_MAX = Math.min(4, Math.max(...s), renderer.capabilities.maxSamples); } catch (e) {}
+// уровни качества от лучшего: плотность пикселей, MSAA, разрешение блума, разрешение отражения в полу.
+// стартуем с лучшего, на заставке меряем реальный fps и спускаемся, пока не станет плавно
+const TIERS = [
+  { dpr: 2.0, aa: 4, bloom: 1.0, mir: 0.5 },
+  { dpr: 1.6, aa: 4, bloom: 1.0, mir: 0.45 },
+  { dpr: 1.35, aa: 4, bloom: 0.8, mir: 0.4 },
+  { dpr: 1.2, aa: 2, bloom: 0.65, mir: 0.36 },
+  { dpr: 1.0, aa: 0, bloom: 0.5, mir: 0.36 },
+  { dpr: 1.0, aa: 0, bloom: 0.5, mir: 0 },
+  { dpr: 0.9, aa: 0, bloom: 0, mir: 0 },
+  { dpr: 0.8, aa: 0, bloom: 0, mir: 0 },
+];
+let tier = TIER_Q ? Math.min(7, +TIER_Q[1]) : HQ ? 1 : LOWQ ? 4 : 0;
+let DPR = Math.min(devicePixelRatio || 1, TIERS[tier].dpr);
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -73,13 +96,43 @@ const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.01, 3
 camera.layers.enable(1);
 scene.add(camera);
 
-const composer = new EffectComposer(renderer);
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: Math.min(TIERS[tier].aa, MSAA_MAX) }));
+composer.setPixelRatio(DPR); composer.setSize(innerWidth, innerHeight);
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.45, 1.0);
+bloom.highPassUniforms.smoothWidth.value = 0.2;   // мягкий порог: мелкие блики не «моргают» на границе свечения
+// в блум идёт не больше 50: сверхъяркая точка иначе заливает весь квадрат ядра размытия
+bloom.materialHighPassFilter.fragmentShader = bloom.materialHighPassFilter.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', 'vec4 texel = texture2D( tDiffuse, vUv ); texel.rgb = min( texel.rgb, vec3( 50.0 ) );');
+bloom.materialHighPassFilter.needsUpdate = true;
+smoothBloom(bloom);
 composer.addPass(bloom);
-composer.addPass(new OutputPass());
-let useBloom = true;
-function fitBloom() { bloom.setSize(Math.round(innerWidth * renderer.getPixelRatio() * 0.5), Math.round(innerHeight * renderer.getPixelRatio() * 0.5)); }
+const outPass = new OutputPass(); ditherOut(outPass); composer.addPass(outPass);
+// блум без «кубиков»: маленькие мипы растягиваем бикубически, а не билинейно (билинейно они и дают квадраты вокруг света)
+function smoothBloom(b) {
+  const m = b.compositeMaterial;
+  m.fragmentShader = m.fragmentShader.replace('float lerpBloomFactor', `
+    vec4 cubicW(float v) { vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v; vec4 s = n * n * n; float x = s.x, y = s.y - 4.0 * s.x, z = s.z - 4.0 * s.y + 6.0 * s.x; return vec4(x, y, z, 6.0 - x - y - z) * (1.0 / 6.0); }
+    vec4 bicubic(sampler2D t, vec2 uv) {
+      vec2 ts = vec2(textureSize(t, 0)), inv = 1.0 / ts; uv = uv * ts - 0.5; vec2 f = fract(uv); uv -= f;
+      vec4 xc = cubicW(f.x), yc = cubicW(f.y), c = uv.xxyy + vec2(-0.5, 1.5).xyxy;
+      vec4 s = vec4(xc.xz + xc.yw, yc.xz + yc.yw), o = (c + vec4(xc.yw, yc.yw) / s) * inv.xxyy;
+      vec4 s0 = texture2D(t, o.xz), s1 = texture2D(t, o.yz), s2 = texture2D(t, o.xw), s3 = texture2D(t, o.yw);
+      float sx = s.x / (s.x + s.y), sy = s.z / (s.z + s.w);
+      return mix(mix(s3, s2, sx), mix(s1, s0, sx), sy);
+    }
+    float lerpBloomFactor`);
+  for (let i = 2; i <= 5; i++) m.fragmentShader = m.fragmentShader.replace(`texture2D(blurTexture${i}, vUv)`, `bicubic(blurTexture${i}, vUv)`);
+  m.needsUpdate = true;
+}
+// дизеринг на выходе: убирает «ступеньки» на тёмных градиентах (свечение, тоннель) на 8-битном экране
+function ditherOut(pass) {
+  const m = pass.material;
+  m.fragmentShader = m.fragmentShader.replace('gl_FragColor = texture2D( tDiffuse, vUv );', 'gl_FragColor = texture2D( tDiffuse, vUv ); gl_FragColor.rgb = min( gl_FragColor.rgb, vec3( 300.0 ) );').replace(/}\s*$/, `
+    gl_FragColor.rgb += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+  }`);
+  m.needsUpdate = true;
+}
+function fitBloom() { const k = TIERS[tier].bloom; if (k > 0) bloom.setSize(Math.round(innerWidth * DPR * k), Math.round(innerHeight * DPR * k)); }
 fitBloom();
 
 /* окружение для отражений: мягкие белые полосы */
@@ -90,13 +143,13 @@ function makeEnv() {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffffff).multiplyScalar(k) }));
     m.position.set(x, y, z); env.add(m);
   };
-  for (let i = -2; i <= 2; i++) strip(16, 0.12, 0.45, 0, 6, i * 1.7, 7);
+  for (let i = -2; i <= 2; i++) strip(16, 0.12, 0.45, 0, 6, i * 1.7, 4.5);   // было 7: жёсткие яркие полосы в лаке рассыпались белыми квадратами
   strip(0.2, 2.6, 12, -9, 2.4, 0, 2.2); strip(0.2, 2.6, 12, 9, 2.4, 0, 2.2);
   strip(12, 2.2, 0.2, 0, 2.2, -9, 1.2); strip(12, 2.2, 0.2, 0, 2.2, 9, 1.2);
   const fl = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshBasicMaterial({ color: 0x080808 }));
   fl.rotation.x = -Math.PI / 2; env.add(fl);
   const pm = new THREE.PMREMGenerator(renderer);
-  const t = pm.fromScene(env, 0.015).texture; pm.dispose(); return t;
+  const t = pm.fromScene(env, 0.035).texture; pm.dispose(); return t;   // чуть размытые края полос
 }
 const ENV = makeEnv(); scene.environment = ENV;
 // окружение тоннеля: кольцо ламп вокруг поперечной оси; вращаем его — и блики бегут по кузову спереди назад
@@ -110,7 +163,7 @@ function makeTunnelEnv() {
   }
   for (const z of [-6, 6]) { const w = new THREE.Mesh(new THREE.BoxGeometry(14, 0.12, 0.12), new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.55, 0.2).multiplyScalar(1.6) })); w.position.set(0, 0.4, z); env.add(w); }
   const pm = new THREE.PMREMGenerator(renderer);
-  const t = pm.fromScene(env, 0.02).texture; pm.dispose(); return t;
+  const t = pm.fromScene(env, 0.035).texture; pm.dispose(); return t;
 }
 const ENV_T = makeTunnelEnv();
 let envT = false, envRot = 0;
@@ -126,14 +179,23 @@ const rimB = new THREE.PointLight(0xffffff, 0, 12, 2); rimB.position.set(0, 4.5,
 function radialTex(stops, size = 256) {
   const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d');
   const gr = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2); stops.forEach(([o, col]) => gr.addColorStop(o, col));
-  g.fillStyle = gr; g.fillRect(0, 0, size, size); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  g.fillStyle = gr; g.fillRect(0, 0, size, size);
+  const id = g.getImageData(0, 0, size, size), d = id.data;   // шум ±1.5 уровня — свечение без колец-«ступенек»
+  for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const n = (Math.random() + Math.random() - 1) * 1.5; d[i] += n; d[i + 1] += n; d[i + 2] += n; d[i + 3] += n; }
+  g.putImageData(id, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 const floor = new THREE.Mesh(new THREE.CircleGeometry(80, 64), new THREE.MeshStandardMaterial({ color: 0x050506, roughness: 0.66, metalness: 0.0, envMap: ENV, envMapIntensity: 0.05, transparent: true, opacity: 0.86 }));
 floor.rotation.x = -Math.PI / 2; scene.add(floor); floor.layers.set(1);
-const LOWQ = IS_MOBILE && (navigator.hardwareConcurrency || 4) <= 4;
-let mirror = null, mirrorOK = !LOWQ;
+let mirror = null, mirrorOK = !LOWQ && TIERS[tier].mir > 0;
+// отражение в полу размываем парой выборок — иначе яркие лампы в нём рассыпаются на пиксели
+const SoftMirrorShader = { ...Reflector.ReflectorShader, name: 'SoftMirror', fragmentShader: Reflector.ReflectorShader.fragmentShader.replace('vec4 base = texture2DProj( tDiffuse, vUv );', `
+  vec2 ruv = vUv.xy / vUv.w, px = 1.3 / vec2(textureSize(tDiffuse, 0));
+  vec4 base = texture2D(tDiffuse, ruv) * 0.36 + (texture2D(tDiffuse, ruv + px * vec2(1.0, 0.35)) + texture2D(tDiffuse, ruv - px * vec2(1.0, 0.35))
+    + texture2D(tDiffuse, ruv + px * vec2(-0.35, 1.0)) + texture2D(tDiffuse, ruv - px * vec2(-0.35, 1.0))) * 0.16;`) };
 if (mirrorOK) {
-  mirror = new Reflector(new THREE.CircleGeometry(60, 64), { textureWidth: Math.round(innerWidth * DPR * 0.36), textureHeight: Math.round(innerHeight * DPR * 0.36), color: 0x8c8c8c, clipBias: 0.003 });
+  const t = TIERS[tier];
+  mirror = new Reflector(new THREE.CircleGeometry(60, 64), { textureWidth: Math.round(innerWidth * DPR * t.mir), textureHeight: Math.round(innerHeight * DPR * t.mir), color: 0x8c8c8c, clipBias: 0.003, multisample: Math.min(t.aa, MSAA_MAX), shader: SoftMirrorShader });
   mirror.camera.layers.set(0); mirror.camera.layers.enable(2);
   mirror.rotation.x = -Math.PI / 2; mirror.position.y = -0.003; scene.add(mirror);
 } else { floor.material.transparent = false; floor.material.opacity = 1; }
@@ -161,7 +223,7 @@ const BACK = V(-7.6, 1.4, -5.3);                             // свет за м
 const backGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1.0, 0.94, 0.86), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
 backGlow.position.copy(BACK); backGlow.scale.setScalar(6.5); stand.add(backGlow);
 const backCore = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color(1.6, 1.5, 1.35), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
-backCore.position.copy(BACK); backCore.scale.setScalar(1.6); stand.add(backCore);
+backCore.position.set(BACK.x, 0.82, BACK.z); backCore.scale.setScalar(1.6); stand.add(backCore);   // яркое ядро — за кузовом: сквозь стёкла оно светилось белыми «квадратами»
 
 // тоннель: стены и потолок стоят, «едут» только лампы, разметка и рёбра
 const TUN = { half: 7.4, h: 6.0, span: 128 };
@@ -270,6 +332,11 @@ function prepMat(m) {
   if (m.isMeshStandardMaterial) { m.envMap = ENV; m.envMapIntensity = 1.0; carMats.push(m); }
   if (m.transmission > 0) { m.transmission = 0; m.transparent = true; m.opacity = 0.28; m.roughness = 0.03; m.metalness = 0; m.depthWrite = false; }
   if (/RED_GLASS/i.test(m.name)) { m.emissive = new THREE.Color(0xff1020); m.emissiveIntensity = 0; tailMats.push(m); }
+  // идеально зеркальные мелкие детали (хром в фарах, шильдик) на телефоне «искрят» пикселями — чуть смягчаем
+  if (/LightA|BadgeA/i.test(m.name)) m.roughness = Math.max(m.roughness, 0.08);
+  // лак с нулевой шероховатостью давал от точечного света сверхъяркое пятно: на плоских гранях крыши оно выглядело белым квадратом
+  if (m.isMeshPhysicalMaterial && m.clearcoat > 0) m.clearcoatRoughness = Math.max(m.clearcoatRoughness, 0.1);
+  if (/Carbon/i.test(m.name) && m.normalScale) m.normalScale.setScalar(0.5);
   return m;
 }
 function setupCar(obj) {
@@ -743,14 +810,16 @@ new IntersectionObserver(es => es.forEach(e => {
 
 /* ───────── главный цикл ───────── */
 let started = false, clock = new THREE.Clock(), fpsT = 0, fpsN = 0, slowStreak = 0, flags = {};
-let introStart = 0, introT = -1, introDone = false, lastFrameT = 0, travel = 0, wheelAng = 0, startFx = 0;
+let introStart = 0, introT = -1, introDone = false, lastFrameT = 0, frameBudget = 0, travel = 0, wheelAng = 0, startFx = 0, probe = null, runSteps = 0;
 const st = { mode: 'lock', cnt: 0, notif: 0, unlock: 0, chart: 0, grow: 0 };
 const glareEl = $('#glare');
 const _p = V(0, 0, 0), _n = V(0, 0, 0), _u = V(0, 0, 0), _t = V(0, 0, 0);
 if (DEBUG) renderer.info.autoReset = false;
 function frame(nowMs) {
   requestAnimationFrame(frame);
-  if (nowMs - lastFrameT < 15.5) return; lastFrameT = nowMs;
+  frameBudget += Math.min(100, nowMs - lastFrameT); lastFrameT = nowMs;
+  if (frameBudget < 1000 / 60 - 1.5) return;                       // не чаще 60 кадров/с, остаток переносим —
+  frameBudget = Math.min(Math.max(0, frameBudget - 1000 / 60), 1000 / 60);   // на 90 Гц выходит ровно 60, а не 45
   if (DEBUG) { window.__info = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, progs: renderer.info.programs.length, tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries }; renderer.info.reset(); }
   const dt = Math.min(clock.getDelta(), 0.05), time = clock.elapsedTime;
   // сюжет не обгоняет зрителя: даже при резком свайпе идёт со своей скоростью
@@ -766,6 +835,7 @@ function frame(nowMs) {
   // подставка крутится, к старту машина встаёт ровно
   const settle = smooth(range(p, 0.085, 0.12));
   if (introDone) spin += 0.32 * dt * (1 - settle);
+  if (window.__spin !== undefined) spin = window.__spin;
   if (settle <= 0) spinTarget = Math.ceil((spin + 0.9) / (Math.PI * 2)) * Math.PI * 2;   // цель фиксируем до начала остановки
   const yaw = lerp(spin, spinTarget, settle);
   carSpin.rotation.y = yaw; turn.rotation.y = yaw;
@@ -839,7 +909,8 @@ function frame(nowMs) {
     key.position.set(lerp(lerp(4, 0.3, drive), 4.5, hood), lerp(6, 5.6, drive), lerp(4, 0.4, drive)); key.target.position.set(0.4, 0.3, 0); key.distance = 40; key.angle = 0.6; key.penumbra = 0.7; key.decay = 1.6;
     key.intensity = lerp(9, 26 * lampsOn, drive) * hero * (1 - 0.95 * hood) * (1 - cab * 0.8);
     const sweep = x => Math.exp(-(x * x) / 10);
-    rimA.position.set(lerp(-4.2, la, drive), lerp(1.7, TUN.h - 0.6, drive), lerp(-3.2, 0, drive)); rimA.distance = lerp(16, 9, drive);
+    // контровой свет — на высоте кузова: сверху он отражался в плоской панели крыши ярким белым квадратом
+    rimA.position.set(lerp(-4.2, la, drive), lerp(0.95, TUN.h - 0.6, drive), lerp(-3.2, 0, drive)); rimA.distance = lerp(16, 9, drive);
     rimA.intensity = lerp(24, 16 * sweep(la) * lampsOn, drive) * hero;
     rimB.position.set(lb, TUN.h - 0.6, 0); rimB.distance = 9; rimB.intensity = 16 * sweep(lb) * lampsOn * drive;
     hemi.intensity = lerp(0.12, 0.22, drive);
@@ -860,7 +931,7 @@ function frame(nowMs) {
 
   // отражение в полу гасим, пока камера взлетает над капотом (иначе пол перед бампером «светится» снизу кадра)
   const mfade = range(p, 0.285, 0.325);
-  if (mirror) mirror.visible = mirrorOK && introDone && mfade < 1 && !post;
+  if (mirror) mirror.visible = mirrorOK && (introDone || !!probe) && mfade < 1 && !post;
   if (mirrorOK) floor.material.opacity = lerp(0.86, 1, mfade);
   rig.visible = inside && !post;
   if (rig.visible) {
@@ -906,29 +977,57 @@ function frame(nowMs) {
     billMesh.instanceMatrix.needsUpdate = true;
   }
 
-  if (useBloom) composer.render(dt); else renderer.render(scene, camera);
+  composer.render(dt);
+  probeTick(nowMs);
 
   // адаптивное качество
   fpsT += dt; fpsN++;
-  if (fpsT > 2) {
+  if (fpsT > 1.5) {
     const fps = fpsN / fpsT; fpsT = 0; fpsN = 0;
-    if (DEBUG) { const f = $('#fps'); f.style.display = 'block'; f.textContent = `${fps.toFixed(0)} fps · dpr ${DPR} · bloom ${useBloom} · p ${p.toFixed(3)} · q ${q.toFixed(3)}`; }
-    if (introDone && fps < 34 && !Q.includes('hq')) { slowStreak++; if (slowStreak >= 2) { slowStreak = 0; degrade(); } } else slowStreak = 0;
+    if (DEBUG) { const f = $('#fps'); f.style.display = 'block'; f.textContent = `${fps.toFixed(0)} fps · tier ${tier} · dpr ${DPR} · aa ${composer.renderTarget1.samples} · p ${p.toFixed(3)} · q ${q.toFixed(3)}`; }
+    // во время показа: если стабильно тормозит — на ступень ниже (не больше 4 раз за показ)
+    if (introDone && !probe && !HQ && !TIER_Q && fps < 42) { if (++slowStreak >= 2) { slowStreak = 0; if (runSteps++ < 4) applyTier(tier + 1); } } else slowStreak = 0;
   }
 }
 
-function degrade() {
-  const setDpr = d => { DPR = d; renderer.setPixelRatio(DPR); composer.setPixelRatio(DPR); fitBloom(); if (mirror) mirror.getRenderTarget().setSize(Math.round(innerWidth * DPR * 0.36), Math.round(innerHeight * DPR * 0.36)); };
-  if (DPR > 1.25) setDpr(1.25);
-  else if (mirrorOK && mirror) { mirrorOK = false; mirror.visible = false; floor.material.opacity = 1; floor.material.transparent = false; }
-  else if (DPR > 1) setDpr(1);
-  else if (useBloom) useBloom = false;
-  else if (DPR > 0.8) setDpr(0.8);
+// замер на заставке: рендерим реальную сцену (машина + отражение + блум) и спускаемся по уровням, пока не станет ≥52 fps.
+// если понижение не помогает (экран/браузер сам режет частоту) — возвращаем прежний уровень: дело не в видеокарте
+function startProbe() {
+  if (HQ || TIER_Q) return probeDone();
+  probe = { t: performance.now() + 450, n: 0, t0: 0, last: 0, steps: 0, prevFps: 0, prevTier: tier };
+  $('#load').textContent = 'НАСТРОЙКА ГРАФИКИ…';
 }
+function probeDone() { probe = null; $('#load').textContent = 'ГОТОВО'; const b = $('#engine'); b.disabled = false; b.classList.add('ready'); }
+function probeTick(now) {
+  if (!probe || now < probe.t) return;
+  if (document.hidden || (probe.n && now - probe.last > 250)) probe.n = 0;   // вкладку свернули / подвисло — окно заново
+  probe.last = now;
+  if (probe.n++ === 0) { probe.t0 = now; return; }
+  const span = now - probe.t0; if (span < 700) return;
+  const fps = (probe.n - 1) / (span / 1000);
+  if (probe.prevFps && fps < probe.prevFps * 1.12 && fps > 25) { applyTier(probe.prevTier); return probeDone(); }
+  if (fps < 52 && tier < TIERS.length - 1 && probe.steps < 7) {
+    probe.prevFps = fps; probe.prevTier = tier; probe.steps++;
+    applyTier(tier + (fps < 30 ? 2 : 1)); probe.t = now + 350; probe.n = 0;
+  } else probeDone();
+}
+function applyTier(i) {
+  tier = Math.max(0, Math.min(TIERS.length - 1, i)); const t = TIERS[tier], aa = Math.min(t.aa, MSAA_MAX);
+  DPR = Math.min(devicePixelRatio || 1, t.dpr);
+  renderer.setPixelRatio(DPR); renderer.setSize(innerWidth, innerHeight, false);
+  [composer.renderTarget1, composer.renderTarget2].forEach(r => { if (r.samples !== aa) { r.samples = aa; r.dispose(); } });
+  composer.setPixelRatio(DPR); composer.setSize(innerWidth, innerHeight);
+  bloom.enabled = t.bloom > 0; fitBloom();
+  if (mirror && mirrorOK) {
+    if (t.mir > 0) { const r = mirror.getRenderTarget(); if (r.samples !== aa) { r.samples = aa; r.dispose(); } r.setSize(Math.round(innerWidth * DPR * t.mir), Math.round(innerHeight * DPR * t.mir)); }
+    else { mirrorOK = false; mirror.visible = false; floor.material.opacity = 1; floor.material.transparent = false; }
+  }
+}
+
 function resize() {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight);
-  if (mirror) mirror.getRenderTarget().setSize(Math.round(innerWidth * DPR * 0.36), Math.round(innerHeight * DPR * 0.36));
+  const mk = TIERS[tier].mir; if (mirror && mirrorOK && mk > 0) mirror.getRenderTarget().setSize(Math.round(innerWidth * DPR * mk), Math.round(innerHeight * DPR * mk));
   fitBloom(); readScroll();
 }
 addEventListener('resize', resize);
@@ -956,13 +1055,11 @@ Promise.all([loadCar(k => { $('#load').textContent = `ЗАГРУЗКА ${Math.ro
   const wv = Watch.grp.visible, rv = rig.visible, mv = mirror && mirror.visible;
   const bv = billMesh.visible; billMesh.visible = true;
   Watch.grp.visible = true; rig.visible = true; if (mirror) mirror.visible = true; Post.showAll(true);
-  renderer.compile(scene, camera);
   renderer.setRenderTarget(composer.readBuffer); renderer.compile(scene, camera);
   if (mirror) { renderer.setRenderTarget(mirror.getRenderTarget()); renderer.compile(scene, mirror.camera); }
   renderer.setRenderTarget(null);
   Post.showAll(false); billMesh.visible = bv; Watch.grp.visible = wv; rig.visible = rv; if (mirror) mirror.visible = mv;
-  $('#load').textContent = 'ГОТОВО';
-  const b = $('#engine'); b.disabled = false; b.classList.add('ready');
+  startProbe();
 });
 $('#engine').onclick = () => {
   if (started) return;
@@ -977,4 +1074,4 @@ requestAnimationFrame(frame);
 const ray = new THREE.Raycaster(); ray.layers.enableAll();
 function pick(x, y) { ray.setFromCamera(new THREE.Vector2(x, y), camera); const h = ray.intersectObject(carSpin, true)[0]; if (!h) return null; const l = rig.worldToLocal(h.point.clone()); return [+l.x.toFixed(3), +l.y.toFixed(3), +l.z.toFixed(3), h.object.name.slice(0, 40)]; }
 window.__THREE = THREE;
-window.__dbg = { renderer, pick, HP, WHEEL, skipIntro: () => { introStart = performance.now() - 20000; }, setP: v => { pT = PP = p = v * CAR_END; }, go: v => { const max = track.offsetHeight - innerHeight; scrollTo(0, v * max); pT = PP = v; }, state: () => ({ PP, pT, p, q, sy: scrollY, max: track.offsetHeight - innerHeight }), Post, CAR_END, camera, scene, carSpin, rig, handL, handR, EYE, FWD, placeRig, phone };
+window.__dbg = { renderer, pick, HP, WHEEL, skipIntro: () => { introStart = performance.now() - 20000; }, setP: v => { pT = PP = p = v * CAR_END; }, go: v => { const max = track.offsetHeight - innerHeight; scrollTo(0, v * max); pT = PP = v; }, state: () => ({ PP, pT, p, q, sy: scrollY, max: track.offsetHeight - innerHeight, tier, DPR, aa: composer.renderTarget1.samples, mirror: mirrorOK }), applyTier: i => applyTier(i), Post, CAR_END, camera, scene, carSpin, rig, handL, handR, EYE, FWD, placeRig, phone };
