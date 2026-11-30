@@ -18,6 +18,9 @@ html,body{background:#000;color:var(--fg);font-family:var(--sans);-webkit-font-s
 body.locked{overflow:hidden;height:100svh}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 #gl{position:fixed;inset:0;width:100vw;height:100svh;display:block;z-index:0;touch-action:pan-y}
+body.movie #gl{display:none}
+#mv video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000;pointer-events:none;z-index:0}
+@media (min-aspect-ratio:3/5){#mv video{object-fit:contain}}
 .ov{position:fixed;left:0;right:0;z-index:5;pointer-events:none;opacity:0;padding:0 22px}
 
 /* ── вход ── */
@@ -54,9 +57,22 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 .sub{bottom:calc(14svh + env(safe-area-inset-bottom,0px));text-align:center;font-size:clamp(18px,5.4vw,28px);font-weight:400;letter-spacing:.02em;line-height:1.35;text-shadow:0 0 6px #000,0 2px 18px #000,0 0 40px rgba(0,0,0,.9)}
 #o-slogan{top:26%;transform:translateY(-50%);text-align:center;padding:26px 18px;background:radial-gradient(ellipse at center,rgba(0,0,0,.72) 0%,rgba(0,0,0,.45) 55%,rgba(0,0,0,0) 75%)}
 #o-slogan .l1{font-size:clamp(22px,6.4vw,40px);font-weight:300;letter-spacing:.01em;text-shadow:0 2px 20px #000}
-#o-slogan .l2{margin-top:8px;font-size:clamp(34px,11vw,76px);font-weight:900;letter-spacing:-.03em;line-height:1;
-  background:linear-gradient(180deg,#fff7d6 0%,#f3cf6b 45%,#b8862b 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
+#o-slogan .l1,#o-slogan .l2{perspective:700px}
+#o-slogan .l2{margin-top:8px;font-size:clamp(34px,11vw,76px);font-weight:900;letter-spacing:-.03em;line-height:1.05;
   filter:drop-shadow(0 0 18px rgba(255,200,90,.55)) drop-shadow(0 4px 24px rgba(0,0,0,.9))}
+#o-slogan .l2 .w,#o-slogan .l2 .fl{background:linear-gradient(180deg,#fff7d6 0%,#f3cf6b 45%,#b8862b 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+#o-slogan .w,#o-slogan .fl{display:inline-block;opacity:0;will-change:transform,opacity}
+#o-slogan .fin{display:inline-block;white-space:nowrap}
+.burst{position:absolute;left:50%;top:50%;width:min(150vw,900px);height:auto;aspect-ratio:1;transform:translate(-50%,-50%) scale(0);opacity:0;pointer-events:none}
+.b-slogan{top:66%;z-index:-1}
+#fx{position:fixed;inset:0;z-index:22;pointer-events:none;overflow:hidden;mix-blend-mode:screen}
+.b-fixed{width:min(175vw,1250px)}
+.b-final{top:calc(16svh + 68px);z-index:0}
+#final>*:not(.burst){position:relative;z-index:1}
+#final h1{perspective:700px}
+#final h1 .fl{display:inline-block;will-change:transform,opacity}
+body.render #gate,body.render .ov,body.render #final,body.render #fps,body.render #blow,body.render #skip{display:none!important}
+body.render #flash{animation:none!important}
 #o-slogan span.c{display:inline-block;opacity:0;transform:translateY(.4em) scale(1.2);filter:blur(8px);transition:opacity .5s,transform .5s,filter .5s}
 #o-slogan span.c.in{opacity:1;transform:none;filter:none}
 
@@ -107,6 +123,7 @@ window.CFG = {
   NOTIFY_TITLE: 'Входящий перевод +$19 000',
   SLOGAN_1: 'Пусть всем повезёт в любви,',
   SLOGAN_2: 'а нам — в деньгах.',
+  SWAP: ['крипте', 'бабках', 'кэше'],      // слово «крутится» и останавливается на «деньгах»
   SUBS: ['Мечты должны быть громкими.', 'Садись. Сегодня ты за рулём.', 'А теперь — главное.',
          'В 19 лет я ещё не заработал 49 миллионов.', 'Но год только начался.'],
   PEN_RESULT: 'Сделка закрыта. Ты прирождённый продавец.',
@@ -161,6 +178,10 @@ window.CFG = {
 </section>
 <div id="fps"></div>
 
-<script type="module" src="main.js"></script>
+<script type="module">
+/* по умолчанию — «запечённый» фильм (видео); ?live — живое 3D, ?render — режим запекания кадров */
+const q = location.search.toLowerCase();
+import(/[?&](live|render)/.test(q) ? './main.js' : './player.js');
+</script>
 </body>
 </html>

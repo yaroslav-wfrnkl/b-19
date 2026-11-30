@@ -10,6 +10,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
 import { FontLoader } from 'three/addons/loaders/FontLoader.js';
 import { createPost } from './scenes.js';
+import { Burst, makeSlogan, makeFinal } from './fx.js';
 
 // HDR-предохранитель. Зеркальный лак/стекло под точечным светом давали блик ярче предела 16-битного буфера (Inf),
 // а блум растаскивал такой пиксель белыми квадратами — те самые «кубики». Ограничиваем яркость до записи в буфер.
@@ -58,6 +59,7 @@ let TG = null;
   document.head.appendChild(s);
 })();
 function haptic(k) {
+  if (RENDER) { (window.__hap = window.__hap || []).push(k || 'medium'); return; }
   try {
     if (TG && TG.HapticFeedback) { k === 'success' ? TG.HapticFeedback.notificationOccurred('success') : TG.HapticFeedback.impactOccurred(k || 'medium'); }
     else if (navigator.vibrate) navigator.vibrate(k === 'heavy' ? 50 : k === 'success' ? [30, 60, 30] : 15);
@@ -69,6 +71,12 @@ const canvas = $('#gl');
 // сглаживание — своё: MSAA в HDR-буфере постобработки (у холста оно при постобработке бесполезно)
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 const HQ = Q.includes('hq'), TIER_Q = Q.match(/tier=(\d)/);
+// ?render — режим «запекания»: сцена считается по фиксированным шагам времени, кадры снимает скрипт и собирает в видео
+const RENDER = Q.includes('render');
+const SIM = { t: 0, dt: 1 / 30, freeze: false, spinRate: 0.32, flashT0: -1 };
+const now = () => RENDER ? SIM.t : clock.elapsedTime;
+// при запекании случайность повторяемая: куски, отрендеренные разными процессами, стыкуются кадр в кадр
+const rand = RENDER ? (() => { let a = 1906; return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; })() : Math.random;
 const LOWQ = IS_MOBILE && (navigator.hardwareConcurrency || 4) <= 4;
 // сколько сэмплов MSAA видеокарта реально умеет для RGBA16F (бывает и ноль — тогда без MSAA, но не чёрный экран)
 let MSAA_MAX = 0;
@@ -90,7 +98,7 @@ const TIERS = [
 const GPU = (() => { try { const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); return String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch (e) { return ''; } })();
 const STRONG = /Adreno[^0-9]*(7[3-9]\d|8\d\d)|Mali-G(7[7-9]|[7-9]\d\d)|Immortalis|Apple|Xclipse 9|NVIDIA|GeForce|Radeon/i.test(GPU);
 const FLOOR = STRONG ? 1 : 7;   // ниже какого уровня автонастройка не опустит
-let tier = TIER_Q ? Math.min(7, +TIER_Q[1]) : HQ ? 1 : LOWQ && !STRONG ? 4 : 0;
+let tier = RENDER ? 0 : TIER_Q ? Math.min(7, +TIER_Q[1]) : HQ ? 1 : LOWQ && !STRONG ? 4 : 0;
 let DPR = Math.min(devicePixelRatio || 1, TIERS[tier].dpr);
 renderer.setPixelRatio(DPR);
 renderer.setSize(innerWidth, innerHeight, false);
@@ -493,7 +501,7 @@ const Wallet = (() => {
     g.fillStyle = 'rgba(255,255,255,.55)'; g.font = `500 26px ${F}`; g.fillText('Общий баланс', 44, 210);
     const val = CFG.BALANCE * easeOut(cnt);
     let txt = money(val);
-    if (cnt > 0 && cnt < 1) { const d = [...txt]; for (let i = d.length - 1, n = 0; i >= 0 && n < 3; i--) if (/\d/.test(d[i])) { d[i] = String((Math.random() * 10) | 0); n++; } txt = d.join(''); }
+    if (cnt > 0 && cnt < 1) { const d = [...txt]; for (let i = d.length - 1, n = 0; i >= 0 && n < 3; i--) if (/\d/.test(d[i])) { d[i] = String((rand() * 10) | 0); n++; } txt = d.join(''); }
     g.fillStyle = '#fff'; g.font = `800 ${txt.length > 11 ? 66 : 74}px ${F}`; g.fillText(txt, 40, 285);
     g.fillStyle = '#2ee59d'; g.font = `600 26px ${F}`; g.fillText(cnt > 0 ? `▲ ${money(val)} · +∞% за 24 ч` : '—', 44, 352);
     const btn = ['Отправить', 'Получить', 'Купить', 'Обмен'], ic = ['↑', '↓', '+', '⇄'];
@@ -547,7 +555,7 @@ const Wallet = (() => {
   }
   function draw(st) {
     const key = [st.mode, st.cnt.toFixed(3), st.notif.toFixed(3), st.unlock.toFixed(3), st.chart.toFixed(3), st.chart > 0 ? st.grow.toFixed(3) : 0].join('|');
-    const counting = (st.cnt > 0 && st.cnt < 1) || (st.chart > 0 && st.grow > 0 && st.grow < 1), tNow = performance.now();
+    const counting = !RENDER && ((st.cnt > 0 && st.cnt < 1) || (st.chart > 0 && st.grow > 0 && st.grow < 1)), tNow = performance.now();
     if (key === last && !counting) return;
     if (counting && key.split('|')[0] === last.split('|')[0] && tNow - lastDraw < 50) return;   // перерисовка не чаще 20 раз в секунду
     last = key; lastDraw = tNow;
@@ -558,7 +566,9 @@ const Wallet = (() => {
     if (st.chart > 0) { g.save(); g.globalAlpha = st.chart; chart(st.grow); g.restore(); }
     tex.needsUpdate = true;
   }
-  return { tex, draw, setScale };
+  // снимок полного экрана кошелька (для панелей, которые из него выплывают)
+  function snap() { g.clearRect(0, 0, W, H); wallet(1, 0); const o = document.createElement('canvas'); o.width = c.width; o.height = c.height; o.getContext('2d').drawImage(c, 0, 0); last = ''; return { canvas: o, K }; }
+  return { tex, draw, setScale, snap, W, H };
 })();
 Wallet.setScale(TIERS[tier].scr);
 function makePhone() {
@@ -710,6 +720,54 @@ phone.grp.position.set(0.004, 0.132, -0.022);
 phone.grp.rotation.set(0, Math.PI, 0);
 rig.visible = false;
 
+/* ───────── панели, выплывающие из телефона (баланс, кнопки, монеты) ───────── */
+const Panels = (() => {
+  const SW = 0.0678, SH = 0.1468;                                        // экран в метрах
+  const R = [[24, 168, 492, 214, 28], [24, 400, 492, 140, 28], [30, 640, 480, 116, 24], [30, 772, 480, 116, 24], [30, 904, 480, 116, 24]];   // x, y, w, h, радиус — в координатах экрана 540×1170
+  const SIDE = [-1, 1, -1, 1, -1];
+  const geo = new THREE.PlaneGeometry(1, 1);
+  const ph = document.createElement('canvas'); ph.width = ph.height = 4;
+  const list = R.map(([x, y, w, h]) => {
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(ph), transparent: true, depthWrite: false, opacity: 0, color: 0xeeeeee }));
+    m.scale.set(w / 540 * SW, h / 1170 * SH, 1); m.renderOrder = 3; m.visible = false; phone.scr.add(m);
+    m.userData.base = V(((x + w / 2) / 540 - 0.5) * SW, (0.5 - (y + h / 2) / 1170) * SH, 0.0004);
+    return m;
+  });
+  const rrp = (g, x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  let made = false;
+  function make() {
+    const sn = Wallet.snap(), k = sn.K;
+    list.forEach((m, i) => {
+      const [x, y, w, h, r] = R[i], cv = document.createElement('canvas'); cv.width = Math.round(w * k); cv.height = Math.round(h * k);
+      const g = cv.getContext('2d'); g.scale(k, k);
+      rrp(g, 1, 1, w - 2, h - 2, r); g.save(); g.clip(); g.fillStyle = 'rgba(14,19,30,.96)'; g.fillRect(0, 0, w, h);
+      g.drawImage(sn.canvas, x * k, y * k, w * k, h * k, 0, 0, w, h);
+      const sh = g.createLinearGradient(0, 0, w * 0.6, h); sh.addColorStop(0, 'rgba(255,255,255,.10)'); sh.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = sh; g.fillRect(0, 0, w, h); g.restore();
+      const lg = g.createLinearGradient(0, 0, w, h); lg.addColorStop(0, 'rgba(255,255,255,.42)'); lg.addColorStop(0.5, 'rgba(120,255,190,.18)'); lg.addColorStop(1, 'rgba(255,255,255,.06)');
+      g.lineWidth = 2; g.strokeStyle = lg; rrp(g, 1, 1, w - 2, h - 2, r); g.stroke();
+      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+      m.material.map.dispose(); m.material.map = t; m.material.needsUpdate = true;
+    });
+    made = true;
+  }
+  return {
+    list,
+    // p 0.79→0.87: карточки отрываются от экрана и уплывают вперёд и в стороны, мимо камеры, которая ныряет в экран
+    update(p) {
+      const on = p > 0.788 && p < 0.955;
+      if (on && !made) make();
+      list.forEach((m, i) => {
+        m.visible = on; if (!on) return;
+        const e = easeOut(range(p, 0.79 + i * 0.005, 0.875 + i * 0.006)), b = m.userData.base, sd = SIDE[i];
+        m.position.set(b.x + sd * (0.006 + 0.05 * e), b.y * (1 + 1.3 * e) + 0.004 * e, b.z + (0.012 + i * 0.004) * e);
+        m.rotation.set((b.y > 0 ? -0.35 : 0.35) * e, -sd * 0.55 * e, sd * 0.07 * e);
+        m.material.opacity = range(p, 0.788, 0.795) * (1 - range(p, 0.9, 0.95));
+      });
+    },
+    show(v) { list.forEach(m => { m.visible = v; }); },
+  };
+})();
+
 /* ───────── денежный дождь (над финалом и в сценах) ───────── */
 const BILLS = 64;
 function billTex() {
@@ -729,7 +787,9 @@ const billMap = billTex();
 const billMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.4, 0.175, 6, 1), new THREE.MeshStandardMaterial({ map: billMap, side: THREE.DoubleSide, roughness: 0.75, metalness: 0, envMap: ENV, envMapIntensity: 0.5, emissive: 0x0b2a18, emissiveIntensity: 0.4 }), BILLS);
 billMesh.frustumCulled = false; camera.add(billMesh); billMesh.visible = false; billMesh.layers.set(1);
 billMesh.renderOrder = 100; billMesh.material.transparent = true; billMesh.material.forceSinglePass = true; // поверх затемнения сцен
-const billData = Array.from({ length: BILLS }, () => ({ x: (Math.random() - .5) * 3.4, y: 2.4 + Math.random() * 7, z: -2.8 - Math.random() * 2.6, vy: .35 + Math.random() * .45, ph: Math.random() * 6.28, sp: 1 + Math.random() * 2, rz: Math.random() * 6 }));
+const RAINP = (() => { let a = 77; const r = () => { a = (a * 16807) % 2147483647; return a / 2147483647; };
+  return Array.from({ length: BILLS }, () => ({ u: r(), x: (r() - .5) * 3.4, z: -2.8 - r() * 2.6, top: 3.5 + r() * 0.5, H: 6.3 + r() * 0.8, m1: 1 + (r() * 3 | 0), m2: 1 + (r() * 2 | 0), o1: r() * 6.28, o2: r() * 6.28, o3: r() * 6.28, rz: r() * 6 })); })();
+const billData = Array.from({ length: BILLS }, () => ({ x: (rand() - .5) * 3.4, y: 2.4 + rand() * 7, z: -2.8 - rand() * 2.6, vy: .35 + rand() * .45, ph: rand() * 6.28, sp: 1 + rand() * 2, rz: rand() * 6 }));
 let burst = 0;
 const dummy = new THREE.Object3D();
 let coinsOn = false;
@@ -779,16 +839,21 @@ function camCar(p, portrait) {
 
 /* ───────── надписи ───────── */
 const O = { scroll: $('#o-scroll'), slogan: $('#o-slogan') };
-const wrapChars = (el, t) => { el.innerHTML = t.split(' ').map(w => `<span class="w" style="white-space:nowrap;display:inline-block;opacity:1;transform:none;filter:none">${[...w].map(ch => `<span class="c">${ch.replace(/</g, '&lt;')}</span>`).join('')}</span>`).join(' '); return [...el.querySelectorAll('span.c')]; };
-const sl1 = wrapChars($('#sl1'), CFG.SLOGAN_1), sl2 = wrapChars($('#sl2'), CFG.SLOGAN_2);
-$('#fName').textContent = CFG.NAME; $('#fAge').textContent = `${CFG.AGE} лет`;
+// слоган: слова проявляются, последнее слово «крутится» (крипте → бабках → кэше), «деньгах» собирается из букв, вспышка
+const Slogan = makeSlogan(O.slogan, CFG.SLOGAN_1, CFG.SLOGAN_2, CFG.SWAP || ['крипте', 'бабках', 'кэше'], () => haptic('heavy'));
+$('#fName').dataset.text = CFG.NAME; $('#fAge').textContent = `${CFG.AGE} лет`;
+const Final = makeFinal($('#final'), $('#fName'), [$('#final .k'), $('#fAge')], () => haptic('heavy'));
+// вспышка с лучами на стыках сцен
+const fxLayer = document.createElement('div'); fxLayer.id = 'fx'; document.body.appendChild(fxLayer);
+const TB = new Burst(fxLayer, 'b-fixed');
+const fxSeen = {};
 $('#fSign').textContent = CFG.SIGN; $('#credits').innerHTML = CFG.CREDITS;
 const vis = (el, k, dy = 10) => { el.style.opacity = k.toFixed(3); el.style.transform = `translateY(${((1 - k) * dy).toFixed(1)}px)` + (el === O.slogan ? ' translateY(-50%)' : ''); };
 
 /* ───────── сцены после Порше ───────── */
 let rainUntil = -1;
 const Post = createPost({ THREE, scene, ENV, RoundedBoxGeometry, TextGeometry, haptic, billCanvas: billMap.image, lights: { key, a: rimA, b: rimB }, getFont: () => FONT, NAME: CFG.NAME, CANDLES, CHART_BG,
-  rain: () => { burst = 1; rainUntil = clock.elapsedTime + 7; } });
+  rain: () => { burst = 1; rainUntil = now() + 7; } });
 const CAR_END = 0.67;   // доля ленты под историю с Порше, остальное — три сцены
 const veilEl = $('#veil');
 
@@ -801,8 +866,8 @@ const SCREENS = 40;            // весь сюжет ≈ 40 экранов пр
 const LEAD = 0.02;             // насколько жест может опережать картинку (≈ секунда анимации)
 const FIN_LEN = 0.02;          // «длина» выезда финального экрана
 const finEl = $('#final');
-let tgt = 0, F = 0, inertia = 0, typed = false;
-function holdPP() { return Post.holdPP(clock.elapsedTime, CAR_END); }
+let tgt = 0, F = 0, inertia = 0, typed = false, renderRain = false;
+function holdPP() { const h = Post.holdPP(now(), CAR_END); return Slogan.playing ? Math.min(h, 0.745 * CAR_END) : h; }
 function push(dy) {
   if (!started || !introDone || !dy) return;
   if (F > 0.995) {                                         // финал на экране: сначала листаем его самого
@@ -848,8 +913,9 @@ function finalFrame(dt) {
   F += (ft - F) * (1 - Math.exp(-dt * 5)); if (Math.abs(ft - F) < 0.0005) F = ft;
   finEl.style.transform = `translate3d(0, ${((1 - ease(F)) * 100).toFixed(2)}%, 0)`;
   finEl.style.visibility = F > 0.001 ? 'visible' : 'hidden';
-  coinsOn = F > 0.3;
-  if (F > 0.3 && !typed) {
+  coinsOn = F > 0.3 || renderRain;
+  if (F > 0.3) Final.start();
+  if (Final.t >= 1.5 && !typed) {
     typed = true; haptic('success');
     const el = $('#fTxt'), txt = CFG.GREETING; let i = 0;
     (function step() { el.textContent = txt.slice(0, ++i); if (i < txt.length) setTimeout(step, txt[i - 1] === '\n' ? 260 : 26); })();
@@ -865,18 +931,22 @@ const glareEl = $('#glare');
 const _p = V(0, 0, 0), _n = V(0, 0, 0), _u = V(0, 0, 0), _t = V(0, 0, 0);
 if (DEBUG) renderer.info.autoReset = false;
 function frame(nowMs) {
-  requestAnimationFrame(frame);
-  frameBudget += Math.min(100, nowMs - lastFrameT); lastFrameT = nowMs;
-  if (frameBudget < 1000 / 60 - 1.5) return;                       // не чаще 60 кадров/с, остаток переносим —
-  frameBudget = Math.min(Math.max(0, frameBudget - 1000 / 60), 1000 / 60);   // на 90 Гц выходит ровно 60, а не 45
+  if (!RENDER) {
+    requestAnimationFrame(frame);
+    frameBudget += Math.min(100, nowMs - lastFrameT); lastFrameT = nowMs;
+    if (frameBudget < 1000 / 60 - 1.5) return;                       // не чаще 60 кадров/с, остаток переносим —
+    frameBudget = Math.min(Math.max(0, frameBudget - 1000 / 60), 1000 / 60);   // на 90 Гц выходит ровно 60, а не 45
+  }
   if (DEBUG) { window.__info = { calls: renderer.info.render.calls, tris: renderer.info.render.triangles, progs: renderer.info.programs.length, tex: renderer.info.memory.textures, geo: renderer.info.memory.geometries }; renderer.info.reset(); }
-  const dt = Math.min(clock.getDelta(), 0.05), time = clock.elapsedTime;
+  const dt = RENDER ? (SIM.freeze ? 0 : SIM.dt) : Math.min(clock.getDelta(), 0.05), time = RENDER ? SIM.t : clock.elapsedTime;
   // сюжет не обгоняет зрителя: даже при резком свайпе идёт со своей скоростью
-  if (Math.abs(inertia) > 0.2) { push(inertia * dt * 60); inertia *= Math.exp(-dt * 3.2); } else inertia = 0;
-  pT = Math.min(tgt, 1);
-  const vmax = PP < CAR_END ? ((p > 0.38 && p < 0.84) ? 0.034 : 0.05) * CAR_END : 0.021;
-  PP += clamp((pT - PP) * (1 - Math.exp(-dt * 2.4)), -vmax * dt * 1.6, vmax * dt);
-  PP = Math.min(PP, holdPP());                                   // анимация не закончилась — дальше не едем
+  if (!RENDER) {
+    if (Math.abs(inertia) > 0.2) { push(inertia * dt * 60); inertia *= Math.exp(-dt * 3.2); } else inertia = 0;
+    pT = Math.min(tgt, 1);
+    const vmax = PP < CAR_END ? ((p > 0.38 && p < 0.84) ? 0.034 : 0.05) * CAR_END : 0.021;
+    PP += clamp((pT - PP) * (1 - Math.exp(-dt * 2.4)), -vmax * dt * 1.6, vmax * dt);
+    PP = Math.min(PP, holdPP());                                   // анимация не закончилась — дальше не едем
+  }
   finalFrame(dt);
   p = clamp(PP / CAR_END); q = clamp((PP - CAR_END) / (1 - CAR_END));
   const wasPost = post; post = PP > CAR_END;
@@ -887,7 +957,7 @@ function frame(nowMs) {
 
   // подставка крутится, к старту машина встаёт ровно
   const settle = smooth(range(p, 0.085, 0.12));
-  if (introDone) spin += 0.32 * dt * (1 - settle);
+  if (introDone) spin += (RENDER ? SIM.spinRate : 0.32) * dt * (1 - settle);
   if (window.__spin !== undefined) spin = window.__spin;
   if (settle <= 0) spinTarget = Math.ceil((spin + 0.9) / (Math.PI * 2)) * Math.PI * 2;   // цель фиксируем до начала остановки
   const yaw = lerp(spin, spinTarget, settle);
@@ -910,8 +980,8 @@ function frame(nowMs) {
     Watch.set(introT);
     if (!flags.mid && introT >= 6) { flags.mid = 1; haptic('heavy'); }
     glareEl.style.opacity = (introT < 7.7 ? Math.pow(range(introT, 7.05, 7.7), 1.5) : 1 - range(introT, 7.7, 8.9)).toFixed(3);
-    $('#skip').style.opacity = introT < 7 ? '0.6' : '0';
-    if (introT >= 8.9) { introDone = true; document.body.classList.remove('locked'); $('#skip').remove(); glareEl.style.opacity = 0; }
+    if ($('#skip')) $('#skip').style.opacity = introT < 7 ? '0.6' : '0';
+    if (introT >= 8.9) { introDone = true; document.body.classList.remove('locked'); $('#skip') && $('#skip').remove(); glareEl.style.opacity = 0; }
   }
   const onWatch = started && !introDone && introT < 7.7;
 
@@ -1001,36 +1071,51 @@ function frame(nowMs) {
     st.unlock = ease(range(p, 0.545, 0.575));
     st.cnt = range(p, 0.58, 0.66);
     st.notif = range(p, 0.67, 0.69) * (1 - range(p, 0.79, 0.81));
-    st.chart = range(p, 0.80, 0.83); st.grow = range(p, 0.81, 0.98);
+    st.chart = range(p, 0.792, 0.82); st.grow = range(p, 0.81, 0.98);
     phone.scrMat.color.setScalar(lerp(0, 0.92, on));
     Wallet.draw(st);
+    Panels.update(p);
     if (!flags.notif && st.notif > 0.5) { flags.notif = 1; haptic('success'); }
     if (!flags.count && st.cnt > 0.02) { flags.count = 1; haptic('light'); }
-    if (!flags.kaching && st.cnt >= 0.999) { flags.kaching = 1; haptic('success'); const f = $('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); }
+    if (!flags.kaching && st.cnt >= 0.999) { flags.kaching = 1; haptic('success'); if (RENDER) SIM.flashT0 = time; else { const f = $('#flash'); f.classList.remove('go'); void f.offsetWidth; f.classList.add('go'); } }
   }
 
   // надписи: только слоган и стрелка «листай»
   vis(O.scroll, introDone ? (1 - range(p, 0.005, 0.03)) * (0.6 + 0.4 * Math.sin(time * 3)) : 0, 0);
-  const sp = range(p, 0.70, 0.76), sk = band(p, 0.70, 0.81);
+  const sk = post ? 0 : Math.max(band(p, 0.70, 0.81), Slogan.playing ? Slogan.alpha : 0);   // пока слоган играет — он на экране целиком
   O.slogan.style.opacity = sk.toFixed(3);
-  sl1.forEach((s, i) => s.classList.toggle('in', sp * 1.15 * (sl1.length + sl2.length) > i));
-  sl2.forEach((s, i) => s.classList.toggle('in', sp * 1.15 * (sl1.length + sl2.length) > sl1.length + i + 2));
-  if (!flags.slogan && sp > 0.6) { flags.slogan = 1; haptic('heavy'); }
+  Slogan.update(dt, !post && p >= 0.70 && p < 0.81);
+  // вспышки на стыках: часы → машина, телефон → биржа, монета → автомат, купюра → торт
+  const fxAt = (id, cond, color, dur) => { if (cond && !fxSeen[id]) { fxSeen[id] = 1; TB.fire(color, dur, 0.85); } };
+  fxAt('watch', started && introT >= 7.5, 'white', 1.6);
+  fxAt('phone', !post && p >= 0.965, 'green', 1.4);
+  fxAt('slot', post && q >= 1 / 3 + 0.004, 'gold', 1.3);
+  fxAt('cake', post && q >= 2 / 3 + 0.004, 'gold', 1.3);
+  if (PP < CAR_END * 0.9) { fxSeen.phone = 0; } if (q < 0.3) fxSeen.slot = 0; if (q < 0.63) fxSeen.cake = 0;
+  TB.update(dt); Final.update(dt);
 
   // денежный дождь
   billMesh.visible = coinsOn || time < rainUntil;
   if (billMesh.visible) {
     const sp2 = 1 + burst * 2.2; burst = Math.max(0, burst - dt * 0.35);
-    billData.forEach((d, i) => {
+    const RL = RENDER && window.__rainLoop;
+    if (RL) RAINP.forEach((r, i) => {
+      const u = r.u + RL.tau / RL.T, fr = u - Math.floor(u), on = !RL.intro || u >= 1, w = (k, o) => o + Math.PI * 2 * k * RL.tau / RL.T;
+      const ph = w(r.m1, r.o1);
+      dummy.position.set(r.x * (camera.aspect < 1 ? 0.55 : 1) + Math.sin(ph) * 0.25, r.top - fr * r.H, r.z);
+      dummy.rotation.set(Math.sin(w(r.m2, r.o2)) * 1.1, w(1, r.o3), r.rz + Math.sin(ph) * 0.6);
+      dummy.scale.setScalar(on ? 1 : 0); dummy.updateMatrix(); dummy.scale.setScalar(1); billMesh.setMatrixAt(i, dummy.matrix);
+    });
+    else billData.forEach((d, i) => {
       d.y -= d.vy * dt * sp2; d.ph += d.sp * dt;
-      if (d.y < -2.6) { d.y = 2.6 + Math.random() * 1.2; d.x = (Math.random() - .5) * 3.4; }
+      if (d.y < -2.6) { d.y = 2.6 + rand() * 1.2; d.x = (rand() - .5) * 3.4; }
       dummy.position.set(d.x * (camera.aspect < 1 ? 0.55 : 1) + Math.sin(d.ph) * 0.25, d.y, d.z);
       dummy.rotation.set(Math.sin(d.ph * 1.3) * 1.1, d.ph * 0.6, d.rz + Math.sin(d.ph) * 0.6); dummy.updateMatrix(); billMesh.setMatrixAt(i, dummy.matrix);
     });
     billMesh.instanceMatrix.needsUpdate = true;
   }
 
-  if (!(probe && probe.phase === 'base')) composer.render(dt);
+  if (!(probe && probe.phase === 'base') && !window.__skipDraw) composer.render(dt);
   probeTick(nowMs);
 
   // адаптивное качество
@@ -1053,7 +1138,7 @@ function frame(nowMs) {
 // только если видеокарта не дотягивает до этого потолка. Если понижение не помогло — возвращаем: дело не в ней.
 let BASE = 60, PROBE_LOG = '';
 function startProbe() {
-  if (HQ || TIER_Q) return probeDone();
+  if (HQ || TIER_Q || RENDER) return probeDone();
   probe = { phase: 'warm', t: performance.now() + 300, n: 0, t0: 0, last: 0, prevFps: 0, prevTier: -1 };
   $('#load').textContent = 'НАСТРОЙКА ГРАФИКИ…';
 }
@@ -1072,7 +1157,7 @@ function probeTick(now) {
   probe.prevFps = fps; probe.prevTier = tier;
   applyTier(Math.min(FLOOR, tier + (fps < BASE * 0.5 ? 2 : 1))); probe.t = now + 250;
 }
-function probeDone() { probe = null; $('#load').textContent = 'ГОТОВО'; const b = $('#engine'); b.disabled = false; b.classList.add('ready'); }
+function probeDone() { probe = null; if (RENDER) { window.__render.ready = true; return; } $('#load').textContent = 'ГОТОВО'; const b = $('#engine'); b.disabled = false; b.classList.add('ready'); }
 function applyTier(i) {
   tier = Math.max(0, Math.min(TIERS.length - 1, i)); const t = TIERS[tier], aa = Math.min(t.aa, MSAA_MAX);
   DPR = Math.min(devicePixelRatio || 1, t.dpr);
@@ -1116,11 +1201,11 @@ Promise.all([loadCar(k => { $('#load').textContent = `ЗАГРУЗКА ${Math.ro
   // прогрев шейдеров: всё, что когда-нибудь появится, компилируем заранее (для экрана, буфера блума и отражения)
   const wv = Watch.grp.visible, rv = rig.visible, mv = mirror && mirror.visible;
   const bv = billMesh.visible; billMesh.visible = true;
-  Watch.grp.visible = true; rig.visible = true; if (mirror) mirror.visible = true; Post.showAll(true);
+  Watch.grp.visible = true; rig.visible = true; if (mirror) mirror.visible = true; Post.showAll(true); Panels.show(true);
   renderer.setRenderTarget(composer.readBuffer); renderer.compile(scene, camera);
   if (mirror) { renderer.setRenderTarget(mirror.getRenderTarget()); renderer.compile(scene, mirror.camera); }
   renderer.setRenderTarget(null);
-  Post.showAll(false); billMesh.visible = bv; Watch.grp.visible = wv; rig.visible = rv; if (mirror) mirror.visible = mv;
+  Post.showAll(false); Panels.show(false); billMesh.visible = bv; Watch.grp.visible = wv; rig.visible = rv; if (mirror) mirror.visible = mv;
   startProbe();
 });
 $('#engine').onclick = () => {
@@ -1132,7 +1217,43 @@ $('#engine').onclick = () => {
   setTimeout(() => $('#gate').remove(), 1400);
 };
 $('#skip').onclick = () => { if (!introDone) introStart = performance.now() - 7600; };
-requestAnimationFrame(frame);
+if (!RENDER) requestAnimationFrame(frame);
+else {
+  // запекание: без заставки и надписей; скрипт двигает время и сюжет, рисует кадр и снимает его
+  document.body.classList.add('render');
+  started = true; introT = 0; window.__introFreeze = 0;
+  const SIMQ = [];
+  window.__render = {
+    ready: false,
+    // таймеры страницы идут по времени симуляции (кадр снимается раз в ~2 с, а не 33 мс)
+    simTimers() { window.setTimeout = (fn, ms = 0) => { SIMQ.push({ t: SIM.t + ms / 1000, fn }); return SIMQ.length; }; },
+    setSpin(v) { spin = v; delete window.__spin; },
+    // mode: 'hold' (сюжет стоит), 'drive' (зритель листает без остановки); freeze — время сцен стоит (петли)
+    step({ intro = null, spin: spinSet = null, mode = 'drive', rain = false, freeze = false, spinRate = null, rainLoop = null } = {}) {
+      if (intro !== null) window.__introFreeze = intro;
+      if (spinSet !== null) window.__spin = spinSet; else delete window.__spin;
+      if (spinRate !== null) SIM.spinRate = spinRate;
+      SIM.freeze = freeze; window.__rainLoop = rainLoop;
+      window.__hap = [];
+      for (let i = SIMQ.length - 1; i >= 0; i--) if (SIMQ[i].t <= SIM.t + 1e-6) { const it = SIMQ.splice(i, 1)[0]; it.fn(); }
+      tgt = mode === 'drive' ? Math.min(1, PP + LEAD) : PP;
+      if (mode === 'drive') {
+        const vmax = PP < CAR_END ? ((p > 0.38 && p < 0.84) ? 0.034 : 0.05) * CAR_END : 0.021;
+        PP += clamp((tgt - PP) * (1 - Math.exp(-SIM.dt * 2.4)), -vmax * SIM.dt * 1.6, vmax * SIM.dt);
+        PP = Math.min(PP, holdPP());
+      }
+      renderRain = rain;
+      frame(0);
+      const fu = SIM.flashT0 < 0 ? 1 : (SIM.t - SIM.flashT0);
+      $('#flash').style.opacity = (fu < 0.12 ? fu / 0.12 : fu < 1 ? Math.pow(1 - (fu - 0.12) / 0.88, 2) : 0).toFixed(3);
+      if (!freeze) SIM.t += SIM.dt;
+      const bl = $('#blow');
+      return { t: +SIM.t.toFixed(4), intro: introDone ? -1 : +introT.toFixed(3), PP: +PP.toFixed(6), p: +p.toFixed(5), q: +q.toFixed(5),
+        hold: holdPP() < 1 - 1e-9, slogan: Slogan.playing, hap: window.__hap, blow: !!(bl && bl.classList.contains('on')), spin: +spin.toFixed(4), rainOn: billMesh.visible };
+    },
+    state: () => ({ PP, p, q, introDone, spin }),
+  };
+}
 const ray = new THREE.Raycaster(); ray.layers.enableAll();
 function pick(x, y) { ray.setFromCamera(new THREE.Vector2(x, y), camera); const h = ray.intersectObject(carSpin, true)[0]; if (!h) return null; const l = rig.worldToLocal(h.point.clone()); return [+l.x.toFixed(3), +l.y.toFixed(3), +l.z.toFixed(3), h.object.name.slice(0, 40)]; }
 window.__THREE = THREE;

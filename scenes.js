@@ -347,9 +347,9 @@ export function createPost(X) {
     const env = new THREE.Group(); grp.add(env);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), floorMat(0x0b0a09, 0.55)); floor.rotation.x = -Math.PI / 2; env.add(floor);
     const cloth = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 0.62, 64), std({ color: 0x120d0b, roughness: 0.9, envMapIntensity: 0.2 })); cloth.position.y = 0.31; env.add(cloth);
-    const G = gold(0.2, 1.1);
-    const stand = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.15, 0.05, 64), G); stand.position.y = 0.88; env.add(stand);
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 0.26, 24), G); stem.position.y = 0.74; env.add(stem);
+    const G = gold(0.2, 1.1), GS = gold(0.6, 0.9);            // блюдо матовое: глянец давал белое «пятно света» под тортом
+    const stand = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.15, 0.05, 64), GS); stand.position.y = 0.88; env.add(stand);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 0.26, 24), GS); stem.position.y = 0.74; env.add(stem);
     const bt = tex(512, 512, (g) => {
       g.fillStyle = '#efe7d2'; g.fillRect(0, 0, 512, 512);
       g.save(); g.translate(225, 256); g.rotate(-Math.PI / 2); g.drawImage(billCanvas, -256, -225, 512, 450); g.restore();
@@ -421,7 +421,16 @@ export function createPost(X) {
         if (!topper) { const font = getFont(); if (font) { const tg = new X.TextGeometry('19', { font, size: 0.23, depth: 0.04, curveSegments: 6, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.006, bevelSegments: 2 }); tg.computeBoundingBox(); tg.translate(-(tg.boundingBox.max.x + tg.boundingBox.min.x) / 2, 0, -0.02); const TG = gold(0.34, 1.0); topper = new THREE.Mesh(tg, TG); topper.position.y = TOP + 0.3; env.add(topper);
           const hw = (tg.boundingBox.max.x - tg.boundingBox.min.x) / 2;
           for (const sx of [-0.45, 0.45]) { const st = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.34, 6), TG); st.position.set(sx * hw, -0.14, 0); topper.add(st); } } }
-        if (topper) topper.rotation.y = time * 0.6;
+        if (topper) {
+          // топпер крутится; в запечённом фильме в конце делает быстрый оборот и встаёт цифрами к зрителю (финальный кадр — фон поздравления)
+          let a = time * 0.6; const f0 = window.__faceT0;
+          if (f0 !== undefined && time >= f0) {
+            const a0 = f0 * 0.6, D = 3.0, v0 = 0.6, u = Math.min(1, (time - f0) / D);
+            let dl = (0.9 - a0) % (Math.PI * 2); if (dl < 0) dl += Math.PI * 2; if (dl < v0 * D / 2.2) dl += Math.PI * 2;
+            a = a0 + (u * u * u - 2 * u * u + u) * v0 * D + (-2 * u * u * u + 3 * u * u) * dl;
+          }
+          topper.rotation.y = a;
+        }
         fade(range(s, 0.03, 0.13));
         // купюра встаёт в стенку
         const hk = range(s, 0, 0.13);
