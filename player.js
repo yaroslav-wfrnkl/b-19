@@ -48,7 +48,7 @@ const vids = [0, 1].map(i => {
 let act = vids[0], sby = vids[1], sbyAt = -1, sbyOk = false;
 let M = null, FPS = 30, shown = 0, seeking = false;
 const fileT = f => (f + 0.5) / FPS;
-const F0 = 30;   // первый кадр фильма после затемнения — он же картинка стартового экрана
+const F0 = 0;    // фильм начинается со своего затемнения: стартовый экран уходит в темноту
 function prep(f) {
   if (sbyAt === f) return;
   sbyAt = f; sbyOk = false; const v = sby;
@@ -93,7 +93,7 @@ const inSeg = (f, n) => f >= SEG[n][0] && f < SEG[n][1];
 const fileOf = i => i < NE ? SEG['e' + k][0] + i : SEG.main[0] + i - NE;
 function storyOf(f) {
   if (inSeg(f, 'main')) return NE + f - SEG.main[0];
-  for (let j = 0; j < 4; j++) if (inSeg(f, 'e' + j)) return Math.min(NE - 1, f - SEG['e' + j][0]);
+  for (let j = 0; j < ENT.length; j++) if (inSeg(f, 'e' + j)) return Math.min(NE - 1, f - SEG['e' + j][0]);
   return -1;
 }
 const lastLE = v => { let lo = -1, hi = L - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (S.PP[m] <= v + 1e-7) lo = m; else hi = m - 1; } return lo; };

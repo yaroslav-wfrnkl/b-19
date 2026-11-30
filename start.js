@@ -48,15 +48,16 @@ export function initStart(name, age) {
     const tw = wT < 0 ? 0 : Math.min(t, (now - wT) / 1000), w = easeOut(tw / 1.7);
     let ws = 1.14 - 0.14 * w, wb = 7 * (1 - easeOut(tw / 1.25));
     let farS = 1.3 - 0.3 * easeOut((t - 0.2) / 1.6), nearS = 1.6 - 0.6 * easeOut((t - 0.35) / 1.5);
-    let farO = clamp((t - 0.25) / 1.0), nearO = clamp((t - 0.45) / 1.1), uiK = 1, uiS = 1, uiB = 0;
+    let farO = clamp((t - 0.25) / 1.0), nearO = clamp((t - 0.45) / 1.1), uiK = 1, uiS = 1, uiB = 0, wO = 1;
     // пролёт по кнопке
     if (launchT >= 0) {
       const L = (now - launchT) / 1000, k = easeIn(L / 0.75);
       farS *= 1 + 0.9 * k; nearS *= 1 + 2.2 * k; farO *= 1 - k; nearO *= 1 - easeOut(L / 0.7);
       uiK = 1 - easeOut(L / 0.55); uiS = 1 + 0.9 * k; uiB = 9 * k;
+      ws *= 1 + 0.35 * k; wb += 8 * k; wO = 1 - easeOut(L / 0.72);   // часы уходят вглубь, в темноту
       if (L >= 0.75 && onLaunched) { const cb = onLaunched; onLaunched = null; cb(); }
     }
-    set(watch, Math.min(1, w * 1.6), `scale(${ws.toFixed(4)})`, wb > 0.05 ? `blur(${wb.toFixed(2)}px)` : 'none');
+    set(watch, Math.min(1, w * 1.6) * wO, `scale(${ws.toFixed(4)})`, wb > 0.05 ? `blur(${wb.toFixed(2)}px)` : 'none');
     set(far, farO, `translate3d(${(bx * 6).toFixed(1)}px,${(by * 5).toFixed(1)}px,0) scale(${farS.toFixed(4)})`);
     set(near, nearO, `translate3d(${(bx * 22).toFixed(1)}px,${(by * 18).toFixed(1)}px,0) scale(${nearS.toFixed(4)})`);
     shade.style.opacity = (clamp((t - 0.3) / 0.9) * uiK).toFixed(3);
@@ -79,3 +80,4 @@ export function initStart(name, age) {
     launch(cb) { if (launchT < 0) { launchT = performance.now(); onLaunched = cb; } },
   };
 }
+

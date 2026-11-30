@@ -962,6 +962,7 @@ function frame(nowMs) {
   if (settle <= 0) spinTarget = Math.ceil((spin + 0.9) / (Math.PI * 2)) * Math.PI * 2;   // цель фиксируем до начала остановки
   const yaw = lerp(spin, spinTarget, settle);
   carSpin.rotation.y = yaw; turn.rotation.y = yaw;
+  { const ey = yaw - Math.PI * 2 * Math.round(yaw / (Math.PI * 2)); carMats.forEach(m => { m.envMapRotation.y = ey; }); }
 
   // старт и движение по тоннелю
   const v = 16 * ease(range(p, 0.115, 0.22));
@@ -988,7 +989,7 @@ function frame(nowMs) {
   // камера
   let fov;
   if (onWatch) {
-    const a = lerp(-0.5, 0.1, clamp(introT / 7)), R = lerp(0.125, 0.155, portrait) - 0.012 * clamp(introT / 6);
+    const ua = clamp(introT / 7), a = lerp(-1.47, 0.1, 1 - (1 - ua) * (1 - ua)), R = lerp(0.125, 0.155, portrait) - 0.012 * clamp(introT / 6);
     const orbit = V(Math.sin(a) * R, 0.012 + R * 0.08, Math.cos(a) * R).add(W0);
     const g = Watch.glarePos(), push = ease(range(introT, 6.6, 7.7));
     const dir = orbit.clone().sub(g).normalize();
@@ -1001,6 +1002,12 @@ function frame(nowMs) {
     Post.update(q, dt, time, portrait, camera);
   } else {
     const c = camCar(Math.min(p, 0.40), portrait);
+    const rv = window.__reveal ?? 1;
+    if (rv < 1 && p < 0.02) {
+      const e = smooth(rv), T = resolveKey(K[0], portrait).tgt, d = lerp(0.6, 1, e);
+      const np = c.pos.clone().sub(T).multiplyScalar(d).add(T); np.y = T.y + (c.pos.y - T.y) * d * lerp(0.1, 1, e);
+      c.pos.copy(np); c.dir.copy(T).sub(np).normalize();
+    }
     if (p > 0.40) { c.pos.copy(EYE); c.dir.copy(FWD); c.fov = eyeFov(portrait); }
     const bob = range(p, 0.42, 0.46) * (1 - range(p, 0.80, 0.84));
     c.pos.y += Math.sin(time * 1.7) * 0.002 * bob + Math.sin(time * 31) * shake * (p < 0.36 ? 1 : 0.15);
@@ -1229,7 +1236,9 @@ else {
     simTimers() { window.setTimeout = (fn, ms = 0) => { SIMQ.push({ t: SIM.t + ms / 1000, fn }); return SIMQ.length; }; },
     setSpin(v) { spin = v; delete window.__spin; },
     // mode: 'hold' (сюжет стоит), 'drive' (зритель листает без остановки); freeze — время сцен стоит (петли)
-    step({ intro = null, spin: spinSet = null, mode = 'drive', rain = false, freeze = false, spinRate = null, rainLoop = null } = {}) {
+    setTime(t) { SIM.t = t; },
+    step({ intro = null, spin: spinSet = null, mode = 'drive', rain = false, freeze = false, spinRate = null, rainLoop = null, reveal = 1 } = {}) {
+      window.__reveal = reveal;
       if (intro !== null) window.__introFreeze = intro;
       if (spinSet !== null) window.__spin = spinSet; else delete window.__spin;
       if (spinRate !== null) SIM.spinRate = spinRate;
