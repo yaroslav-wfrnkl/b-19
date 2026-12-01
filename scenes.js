@@ -91,8 +91,11 @@ export function createPost(X) {
     }
     const bodies = new THREE.InstancedMesh(new THREE.BoxGeometry(0.3, 1, 0.3), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
     const wicks = new THREE.InstancedMesh(new THREE.BoxGeometry(0.035, 1, 0.035), new THREE.MeshBasicMaterial({ color: 0xffffff }), N);
+    if (C[0].cl < C[0].op) { C[0].cl = C[0].op * 1.06; C[0].hi = Math.max(C[0].hi, C[0].cl); C[0].up = true; C[1].op = C[0].cl; }   // первая свеча — зелёная: из неё выходит камера
     const cUp = new THREE.Color(0.06, 0.95, 0.36), cDn = new THREE.Color(1.0, 0.07, 0.14);
     C.forEach((c, i) => { bodies.setColorAt(i, c.up ? cUp : cDn); wicks.setColorAt(i, c.up ? cUp : cDn); });
+    // первая свеча — того же зелёного, что последняя свеча на экране телефона (стык «нырнули — вынырнули» без скачка цвета)
+    const c0col = new THREE.Color(...(window.__c0 || [0.03, 0.62, 0.19])); bodies.setColorAt(0, c0col); wicks.setColorAt(0, c0col);
     env.add(bodies, wicks);
     const pts = C.map(c => V(c.x, c.cl * HS, 0.2));
     const curve = new THREE.CatmullRomCurve3(pts);
@@ -170,6 +173,17 @@ export function createPost(X) {
         setL(o, mixL(base, followL(cp), range(s, 0.86, 0.92)));
       },
       cam(s) {
+        const o = this.camMain(s);
+        // начало: камера выходит из зелёной свечи (в неё нырнули на экране телефона)
+        if (s < 0.12) {
+          const c0 = C[0], yo = c0.op * HS, h = Math.max(Math.abs(c0.cl * HS - yo), 0.05), yc = Math.min(yo, c0.cl * HS) + h / 2;
+          const e = Math.pow(clamp(s / 0.12), 1.6), ee = e * e * (3 - 2 * e);
+          const cp = V(0, yc, 0.15 + 0.008), ct = V(0, yc, 0.149);
+          o.pos.copy(cp.lerp(o.pos, ee)); o.tgt.copy(ct.lerp(o.tgt, ee)); o.pf = lerp(1, o.pf, ee);
+        }
+        return o;
+      },
+      camMain(s) {
         const k = clamp(s / 0.72); const tp = curve.getPointAt(Math.min(0.999, k));
         const fp = V(tp.x - 2.4, tp.y * 0.55 + 1.3, 5.6), ft = V(tp.x - 0.2, tp.y * 0.8 + 0.3, 0);
         const intro = 1 - easeOut(range(s, 0, 0.12)); fp.add(V(-1.5 * intro, 2.5 * intro, 3 * intro));

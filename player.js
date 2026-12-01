@@ -320,11 +320,7 @@ const loadEl = $('#load');
     S.blow = Uint8Array.from(S.blow, c => c === '1');
     // переходы между сценами: перед склейкой камера «влетает» в темноту, новая сцена выплывает навстречу
     const firstAt = (arr, v) => { for (let i = 0; i < L; i++) if (arr[i] >= v - 1e-6) return i; return L - 1; };
-    CUTS = [
-      { fo: firstAt(S.p, 0.975), cut: firstAt(S.q, 1e-4), fe: firstAt(S.q, 0.03) },                 // телефон → биржа
-      { fo: firstAt(S.q, (0.885) / 3), cut: firstAt(S.q, 1 / 3), fe: firstAt(S.q, (1.12) / 3) },     // биржа → автомат
-      { fo: firstAt(S.q, (1.885) / 3), cut: firstAt(S.q, 2 / 3), fe: firstAt(S.q, (2.13) / 3) },     // автомат → торт
-    ];
+    CUTS = [];   // зум на стыках сцен убран вместе со вспышками: переходы теперь сами по себе
     S.autoEnd = new Int32Array(L); for (let i = L - 1; i >= 0; i--) S.autoEnd[i] = S.auto[i] ? (i + 1 < L && S.auto[i + 1] ? S.autoEnd[i + 1] : i + 1) : i;
     const src = await pickSrc(); M.src = src.split('/').pop();
     await Promise.race([Start.loaded, new Promise(r => setTimeout(r, 2500))]);   // сначала картинка стартового экрана, потом фильм

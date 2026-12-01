@@ -567,6 +567,16 @@ const Wallet = (() => {
   return { tex, draw, setScale, snap, W, H };
 })();
 Wallet.setScale(TIERS[tier].scr);
+// где на экране телефона последняя свеча графика (мировые координаты и размер тела свечи, м)
+function candleOnScreen() {
+  const W = Wallet.W, H = Wallet.H, n = CANDLES.length, i = n - 1, cd = CANDLES[i];
+  const dx = (W - 100) / n, yv = v => H - 200 - (v - 0.9) * 900;
+  const cx = 50 + i * dx + dx / 2, y1 = yv(Math.max(cd.o, cd.c)), y2 = yv(Math.min(cd.o, cd.c));
+  const SW = 0.0678, SH = 0.1468;
+  const loc = V((cx / W - 0.5) * SW, (0.5 - (y1 + y2) / 2 / H) * SH, 0);
+  phone.scr.updateMatrixWorld(true);
+  return { pos: phone.scr.localToWorld(loc), w: dx * 0.64 / W * SW, h: Math.max(4, y2 - y1) / H * SH };
+}
 function makePhone() {
   const grp = new THREE.Group();
   const body = new THREE.Mesh(new RoundedBoxGeometry(0.0745, 0.1585, 0.0083, 4, 0.0098), new THREE.MeshStandardMaterial({ color: 0x46464a, metalness: 0.95, roughness: 0.3, envMap: ENV, envMapIntensity: 0.6 }));
@@ -583,6 +593,7 @@ function makePhone() {
 
 /* ───────── часы: модель Day-Date, перекрашенная в золото ───────── */
 const W0 = V(0, 30, 0);
+const CUT_T = 7.5;                                     // ныряем в чёрный циферблат — склейка в темноте, дальше Порше выезжает из часов
 const Watch = (() => {
   const grp = new THREE.Group(); grp.position.copy(W0); grp.rotation.set(0.12, -0.32, 0); scene.add(grp);
   const wm = [];
@@ -594,16 +605,17 @@ const Watch = (() => {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
   const GL = V(-0.0072, 0.0082, 0.0062);
   const glare = new THREE.Sprite(new THREE.SpriteMaterial({ map: glint, color: new THREE.Color(1.6, 1.5, 1.35), transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, opacity: 0 }));
-  glare.position.copy(GL); glare.scale.setScalar(0.004); glare.renderOrder = 10; grp.add(glare);
+  glare.position.copy(GL); glare.scale.setScalar(0.004); glare.renderOrder = 10;   // блик с лучами убран
+  // циферблат темнеет — в него ныряет камера, и из этой темноты потом выезжает Порше
+  const hole = new THREE.Mesh(new THREE.CircleGeometry(0.0166, 96), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthWrite: false }));
+  hole.position.z = 0.0012; hole.renderOrder = 5; grp.add(hole);
   function set(t) {                                   // t — секунды интро
     const s = t < 6 ? 54 + Math.floor(t) + clamp((t - Math.floor(t)) * 9) : 60;
     const sec = s / 60, min = (59 + s / 60) / 60, hr = (11 + 59 / 60 + s / 3600) / 12;
     const vis = 1;                                    // часы видны с первого кадра: они на руке маскота
     wm.forEach(([m, k]) => m.envMapIntensity = k * vis);
-    const push = ease(range(t, 6.6, 7.7));
-    glare.material.opacity = (0.55 + 0.25 * Math.sin(t * 2.3)) * vis * (t < 6.55 ? 0.55 : 1) + push * 0.6;
-    glare.scale.setScalar(lerp(0.0042, 0.05, push * push) * (1 + 0.15 * Math.sin(t * 3.1)));
-    grp.visible = t < 7.75;
+    hole.material.opacity = ease(range(t, 6.55, 7.15));
+    grp.visible = t < CUT_T;
     if (M) {
       const cw = (ax, deg) => { ax.rotation.y = -THREE.MathUtils.degToRad(deg - ax.userData.a0); };
       cw(M.hS, sec * 360); cw(M.hM, min * 360); cw(M.hH, hr * 360);
@@ -670,7 +682,7 @@ const Watch = (() => {
       }, undefined, () => res());
     });
   }
-  return { set, grp, load, glarePos };
+  return { set, grp, load, glarePos, M: () => M };
 })();
 
 /* ───────── водительское место GT3: руки, руль, телефон ───────── */
@@ -928,6 +940,58 @@ const rt = { fps: 0, tier: 0, check: 0, off: false };
 const st = { mode: 'lock', cnt: 0, notif: 0, unlock: 0, chart: 0, grow: 0 };
 const glareEl = $('#glare');
 
+/* ───────── Порше выезжает из часов ─────────
+   Камера ныряет в почерневший циферблат (склейка в полной темноте), а здесь те же часы — огромные (корпус без браслета),
+   стоят за подставкой; из чёрного циферблата выкатывается Порше прямо на камеру и встаёт на подставку,
+   часы уходят в пол, камера приходит в обычный ракурс K[0] — дальше вращение на подставке как раньше. */
+const OUT = { yaw: -0.83, t0: CUT_T - 0.05, t1: 9.8, end: 11.1, s0: -5.85, back: 3.45, h: 0.95, S: 110 };
+const Portal = (() => {
+  const st = { on: false, s: 0, t: 99, g: null };
+  const HEAD = V(Math.cos(OUT.yaw), 0, -Math.sin(OUT.yaw));          // куда смотрит нос машины при выезде
+  const GC = HEAD.clone().multiplyScalar(-OUT.back).add(V(0, OUT.h, 0));  // центр циферблата огромных часов
+  const KEEP = /^(case_signature|case_logo_rolex|case_rolex|logo_case_rolex|logo_case_rolex001|case_logo_rolex002|case_logo_rolex003)$/;
+  function build() {
+    const holder = Watch.grp.children.find(o => !o.isSprite && !(o.isMesh && o.geometry.type === 'CircleGeometry'));
+    if (!holder) return;
+    const g = new THREE.Group(); const inner = holder.clone(true);
+    inner.traverse(o => { if (o.isMesh) o.visible = KEEP.test(o.name); });
+    g.add(inner);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.0168, 96), new THREE.MeshBasicMaterial({ color: 0x000000 }));
+    disc.position.z = 0.0012; g.add(disc);                          // чёрный циферблат: за ним ничего не видно — машина «выходит из темноты»
+    g.scale.setScalar(OUT.S);
+    g.position.copy(GC); g.lookAt(GC.clone().add(HEAD)); g.visible = false;
+    scene.add(g); st.g = g; st.y0 = g.position.y;
+  }
+  const smooth3 = x => x * x * (3 - 2 * x);
+  st.build = build;
+  st.update = function (inCar) {
+    const tR = RENDER ? (window.__revT ?? 99) : (introDone ? 99 : introT);
+    st.t = tR;
+    st.on = inCar && tR >= CUT_T && tR < OUT.end;
+    const u = clamp((tR - OUT.t0) / (OUT.t1 - OUT.t0));
+    st.s = st.on ? OUT.s0 * (1 - smooth3(u)) : 0;
+    carSpin.position.copy(HEAD).multiplyScalar(st.s);
+    if (st.g) {
+      st.g.visible = st.on;
+      const sink = Math.pow(clamp((tR - 9.75) / (OUT.end - 9.75 - 0.05)), 2.2);
+      st.g.position.y = st.y0 - 5.2 * sink;                        // часы уходят в пол
+    }
+  };
+  // камера: от чёрного циферблата отъезжает назад, машина выезжает следом, в конце — ракурс K[0]
+  st.cam = function (tR, portrait) {
+    const k0 = resolveKey(K[0], portrait);
+    const u = clamp((tR - CUT_T) / (OUT.end - CUT_T)), e = smooth3(u);
+    const P0 = GC.clone().addScaledVector(HEAD, 0.018 * OUT.S);
+    const P1 = GC.clone().addScaledVector(HEAD, 7.0).add(V(0, 0.25, 0));
+    const P2 = k0.pos.clone().addScaledVector(k0.pos.clone().sub(k0.tgt).normalize(), -1.2);
+    const pos = P0.clone().multiplyScalar((1 - e) ** 3).addScaledVector(P1, 3 * (1 - e) ** 2 * e).addScaledVector(P2, 3 * (1 - e) * e * e).addScaledVector(k0.pos, e ** 3);
+    const carC = HEAD.clone().multiplyScalar(st.s).add(V(0, 0.55, 0));
+    const tgt = GC.clone().lerp(carC, smooth3(clamp((u - 0.04) / 0.3))).lerp(k0.tgt, smooth3(clamp((u - 0.55) / 0.45)));
+    return { pos, dir: tgt.sub(pos).normalize(), fov: lerp(lerp(30, 40, portrait), k0.fov, smooth3(clamp(u / 0.6))) };
+  };
+  return st;
+})();
+
 /* ───────── маскот JL перед часами: держит шар-кнопку, часы на левом запястье ─────────
    Таймлайн интро: introT от 1 − PRE до 1 — «пролог» (стартовый кадр → маскот смотрит на часы, поднимает их,
    камера подлетает), с introT = 1 — прежнее интро: часы показывают :55, пять тиков до полуночи и дальше как было. */
@@ -1073,7 +1137,7 @@ function frame(nowMs) {
   const wasPost = post; post = PP > CAR_END;
   if (wasPost && !post) Post.leave();
   // нырок в экран телефона: экран заливает всё его цветом, дальше — биржа
-  veilEl.style.opacity = (post ? 1 - range(q, 0, 0.016) : range(p, 0.955, 0.995)).toFixed(3);
+  veilEl.style.opacity = 0;   // затемнение на стыке убрано: камера ныряет в свечу и выходит из свечи
   const portrait = clamp((1 - camera.aspect) / 0.55);
 
   // подставка крутится, к старту машина встаёт ровно
@@ -1083,11 +1147,13 @@ function frame(nowMs) {
   if (settle <= 0) spinTarget = Math.ceil((spin + 0.9) / (Math.PI * 2)) * Math.PI * 2;   // цель фиксируем до начала остановки
   const yaw = lerp(spin, spinTarget, settle);
   carSpin.rotation.y = yaw; turn.rotation.y = yaw;
+  Portal.update(started && p < 0.02);
   { const ey = yaw - Math.PI * 2 * Math.round(yaw / (Math.PI * 2)); carMats.forEach(m => { m.envMapRotation.y = ey; }); }
 
   // старт и движение по тоннелю
   const v = 16 * ease(range(p, 0.115, 0.22));
   travel += v * dt; if (p < 0.112) travel *= Math.exp(-dt * 3);
+  if (Portal.on) wheelAng = -Portal.s / 0.345;                 // колёса катятся, пока Порше выезжает из часов (к концу — ровно 0)
   wheelAng -= v * dt / 0.345; wheels.forEach(w => w.rotation.z = wheelAng);
   stand.position.x = -travel; stand.visible = travel < 90;
   const [la, lb] = updateTunnel(travel, p);
@@ -1102,21 +1168,22 @@ function frame(nowMs) {
     Watch.set(introT);
     if (Masc.m) Masc.pose(introT);
     if (!flags.mid && introT >= 6) { flags.mid = 1; haptic('heavy'); }
-    glareEl.style.opacity = (introT < 7.7 ? Math.pow(range(introT, 7.05, 7.7), 1.5) : 1 - range(introT, 7.7, 8.9)).toFixed(3);
+    glareEl.style.opacity = 0;
     if ($('#skip')) $('#skip').style.opacity = introT < 7 ? '0.6' : '0';
     if (introT >= 8.9) { introDone = true; document.body.classList.remove('locked'); $('#skip') && $('#skip').remove(); glareEl.style.opacity = 0; }
   }
-  const onWatch = started && !introDone && introT < 7.7;
+  const onWatch = started && !introDone && introT < CUT_T;
 
   // камера
   let fov;
   if (onWatch) {
     const orbit = orbitAt(introT, portrait);
-    const g = Watch.glarePos(), push = ease(range(introT, 6.6, 7.7));
-    const dir = orbit.clone().sub(g).normalize();
+    // после 00:00 — ныряем прямо в почерневший циферблат
+    const push = ease(range(introT, 6.6, 7.45));
+    const nrm = V(0, 0, 1).applyQuaternion(Watch.grp.quaternion);
     camera.up.set(0, 1, 0);
-    camera.position.copy(orbit.lerp(g.clone().add(dir.multiplyScalar(0.03)), push));
-    camera.lookAt(_t.copy(W0).lerp(g, push));
+    camera.position.copy(orbit.lerp(W0.clone().addScaledVector(nrm, 0.018), push));
+    camera.lookAt(W0);
     fov = lerp(30, 40, portrait);
     if (introT < 1 && Masc.m) Masc.camera(introT, portrait);
   } else if (post) {
@@ -1124,12 +1191,7 @@ function frame(nowMs) {
     Post.update(q, dt, time, portrait, camera);
   } else {
     const c = camCar(Math.min(p, 0.40), portrait);
-    const rv = window.__reveal ?? 1;
-    if (rv < 1 && p < 0.02) {
-      const e = smooth(rv), T = resolveKey(K[0], portrait).tgt, d = lerp(0.6, 1, e);
-      const np = c.pos.clone().sub(T).multiplyScalar(d).add(T); np.y = T.y + (c.pos.y - T.y) * d * lerp(0.1, 1, e);
-      c.pos.copy(np); c.dir.copy(T).sub(np).normalize();
-    }
+    if (Portal.on) { const pc = Portal.cam(Portal.t, portrait); c.pos.copy(pc.pos); c.dir.copy(pc.dir); c.fov = pc.fov; }
     if (p > 0.40) { c.pos.copy(EYE); c.dir.copy(FWD); c.fov = eyeFov(portrait); }
     const bob = range(p, 0.42, 0.46) * (1 - range(p, 0.80, 0.84));
     c.pos.y += Math.sin(time * 1.7) * 0.002 * bob + Math.sin(time * 31) * shake * (p < 0.36 ? 1 : 0.15);
@@ -1140,13 +1202,22 @@ function frame(nowMs) {
       phone.scr.updateMatrixWorld(true);
       phone.scr.getWorldPosition(_p); _n.set(0, 0, 1).transformDirection(phone.scr.matrixWorld); _u.set(0, 1, 0).transformDirection(phone.scr.matrixWorld);
       const e = ease(range(p, 0.82, 0.985)), dist = lerp(0.32, portrait > 0.5 ? 0.1 : 0.062, e);
-      const pos = c.pos.clone().lerp(_p.clone().add(_n.clone().multiplyScalar(dist)), e);
-      const tgt = c.pos.clone().add(c.dir).lerp(_p, e);
+      // в конце ныряем в последнюю зелёную свечу графика: она заполняет кадр, а на бирже камера выходит из такой же свечи
+      const dv = ease(range(p, 0.93, 1.0));
+      const cs = candleOnScreen();
+      const aim = _p.clone().lerp(cs.pos, smooth(range(p, 0.9, 0.975)));
+      const hf = Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * camera.aspect);
+      const dFill = Math.min(cs.w / 2 / Math.tan(hf), cs.h / 2 / Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) * 0.8;
+      const d2 = Math.exp(lerp(Math.log(dist), Math.log(dFill), dv));
+      const pos = c.pos.clone().lerp(aim.clone().add(_n.clone().multiplyScalar(d2)), e);
+      const tgt = c.pos.clone().add(c.dir).lerp(aim, e);
       camera.position.copy(pos); camera.up.copy(V(0, 1, 0).lerp(_u, e).normalize()); camera.lookAt(tgt);
     } else { camera.position.copy(c.pos); camera.lookAt(_t.copy(c.pos).add(c.dir)); }
     fov = c.fov;
   }
   if (!post && Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+  // ближняя плоскость: вплотную к свече на экране телефона и к свече биржи — меньше, в остальное время как обычно
+  { const nearW = !post && p > 0.9 ? 0.0006 : post && q < 0.04 ? 0.004 : 0.01; if (camera.near !== nearW) { camera.near = nearW; camera.updateProjectionMatrix(); } }
 
   // свет
   const inside = p > 0.30, cab = range(p, 0.335, 0.39);
@@ -1202,7 +1273,7 @@ function frame(nowMs) {
     st.unlock = ease(range(p, 0.545, 0.575));
     st.cnt = range(p, 0.58, 0.66);
     st.notif = range(p, 0.67, 0.69) * (1 - range(p, 0.79, 0.81));
-    st.chart = range(p, 0.792, 0.82); st.grow = range(p, 0.81, 0.98);
+    st.chart = range(p, 0.792, 0.82); st.grow = range(p, 0.81, 0.93);   // график дорастает до нырка в последнюю свечу
     phone.scrMat.color.setScalar(lerp(0, 0.92, on));
     Wallet.draw(st);
     Panels.update(p);
@@ -1218,10 +1289,7 @@ function frame(nowMs) {
   Slogan.update(dt, !post && p >= 0.70 && p < 0.81);
   // вспышки на стыках: часы → машина, телефон → биржа, монета → автомат, купюра → торт
   const fxAt = (id, cond, color, dur) => { if (cond && !fxSeen[id]) { fxSeen[id] = 1; TB.fire(color, dur, 0.85); } };
-  fxAt('watch', started && introT >= 7.5, 'white', 1.6);
-  fxAt('phone', !post && p >= 0.965, 'green', 1.4);
-  fxAt('slot', post && q >= 1 / 3 + 0.004, 'gold', 1.3);
-  fxAt('cake', post && q >= 2 / 3 + 0.004, 'gold', 1.3);
+  // вспышки с лучами на стыках сцен убраны: переходы — сами по себе (часы → Порше, свеча, монета, купюра)
   if (PP < CAR_END * 0.9) { fxSeen.phone = 0; } if (q < 0.3) fxSeen.slot = 0; if (q < 0.63) fxSeen.cake = 0;
   TB.update(dt); Final.update(dt);
 
@@ -1331,6 +1399,7 @@ function gate() {
 gate();
 Promise.all([loadCar(k => { $('#load').textContent = `ЗАГРУЗКА ${Math.round(k * 100)}%`; }).then(ok => ok && mirror ? loadReflCar() : false), Watch.load(CFG.WATCH || 'models/watch.glb')]).then(() => {
   if (RENDER) Masc.build();                  // маскот нужен только для запекания пролога
+  Portal.build();                            // огромные часы, из которых выезжает Порше
   // прогрев шейдеров: всё, что когда-нибудь появится, компилируем заранее (для экрана, буфера блума и отражения)
   const wv = Watch.grp.visible, rv = rig.visible, mv = mirror && mirror.visible;
   const bv = billMesh.visible; billMesh.visible = true;
@@ -1363,8 +1432,8 @@ else {
     setSpin(v) { spin = v; delete window.__spin; },
     // mode: 'hold' (сюжет стоит), 'drive' (зритель листает без остановки); freeze — время сцен стоит (петли)
     setTime(t) { SIM.t = t; },
-    step({ intro = null, spin: spinSet = null, mode = 'drive', rain = false, freeze = false, spinRate = null, rainLoop = null, reveal = 1 } = {}) {
-      window.__reveal = reveal;
+    step({ intro = null, spin: spinSet = null, mode = 'drive', rain = false, freeze = false, spinRate = null, rainLoop = null, reveal = 1, revT = null } = {}) {
+      window.__reveal = reveal; window.__revT = revT;
       if (intro !== null) window.__introFreeze = intro;
       if (spinSet !== null) window.__spin = spinSet; else delete window.__spin;
       if (spinRate !== null) SIM.spinRate = spinRate;
@@ -1392,4 +1461,4 @@ else {
 const ray = new THREE.Raycaster(); ray.layers.enableAll();
 function pick(x, y) { ray.setFromCamera(new THREE.Vector2(x, y), camera); const h = ray.intersectObject(carSpin, true)[0]; if (!h) return null; const l = rig.worldToLocal(h.point.clone()); return [+l.x.toFixed(3), +l.y.toFixed(3), +l.z.toFixed(3), h.object.name.slice(0, 40)]; }
 window.__THREE = THREE;
-window.__dbg = { renderer, pick, HP, WHEEL, skipIntro: () => { introStart = performance.now() - 20000; }, setP: v => { pT = PP = p = v * CAR_END; }, go: v => { tgt = v; pT = PP = Math.min(v, 1); F = clamp((v - 1) / FIN_LEN); }, push, state: () => ({ PP, pT, p, q, tgt, F, hold: holdPP(), tier, DPR, aa: composer.renderTarget1.samples, mirror: mirrorOK }), applyTier: i => applyTier(i), Post, CAR_END, camera, scene, carSpin, rig, handL, handR, EYE, FWD, placeRig, phone, Watch, THREE };
+window.__dbg = { candleOnScreen, renderer, pick, HP, WHEEL, skipIntro: () => { introStart = performance.now() - 20000; }, setP: v => { pT = PP = p = v * CAR_END; }, go: v => { tgt = v; pT = PP = Math.min(v, 1); F = clamp((v - 1) / FIN_LEN); }, push, state: () => ({ PP, pT, p, q, tgt, F, hold: holdPP(), tier, DPR, aa: composer.renderTarget1.samples, mirror: mirrorOK }), applyTier: i => applyTier(i), Post, CAR_END, camera, scene, carSpin, rig, handL, handR, EYE, FWD, placeRig, phone, Watch, THREE };

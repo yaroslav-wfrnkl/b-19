@@ -15,21 +15,12 @@ const COLORS = {
 function drawBurst(cv, color) {
   const S = cv.width, c = S / 2, g = cv.getContext('2d'), [hot, mid, edge] = COLORS[color] || COLORS.gold;
   g.clearRect(0, 0, S, S); g.globalCompositeOperation = 'lighter';
-  // лучи разной длины и толщины, сужаются к концу
-  const N = 64;
-  for (let i = 0; i < N; i++) {
-    const a = (i / N) * Math.PI * 2 + (rnd() - 0.5) * 0.09, L = S * (0.2 + rnd() * 0.3) * (i % 4 === 0 ? 1.0 : 0.72), w = S * (0.0025 + rnd() * 0.006);
-    g.save(); g.translate(c, c); g.rotate(a);
-    const lg = g.createLinearGradient(0, 0, L, 0);
-    lg.addColorStop(0, `rgba(${hot},.95)`); lg.addColorStop(0.35, `rgba(${mid},.55)`); lg.addColorStop(1, `rgba(${edge},0)`);
-    g.fillStyle = lg; g.beginPath(); g.moveTo(S * 0.02, -w); g.lineTo(L, 0); g.lineTo(S * 0.02, w); g.closePath(); g.fill();
-    g.restore();
-  }
+  // лучей нет — только мягкое тёплое свечение (лучи не подходят под стиль сайта)
   const halo = g.createRadialGradient(c, c, 0, c, c, S * 0.5);
-  halo.addColorStop(0, `rgba(${mid},.42)`); halo.addColorStop(0.35, `rgba(${edge},.14)`); halo.addColorStop(1, `rgba(${edge},0)`);
+  halo.addColorStop(0, `rgba(${mid},.34)`); halo.addColorStop(0.4, `rgba(${edge},.10)`); halo.addColorStop(1, `rgba(${edge},0)`);
   g.fillStyle = halo; g.fillRect(0, 0, S, S);
   const core = g.createRadialGradient(c, c, 0, c, c, S * 0.11);
-  core.addColorStop(0, `rgba(${hot},1)`); core.addColorStop(0.5, `rgba(${hot},.75)`); core.addColorStop(1, `rgba(${mid},0)`);
+  core.addColorStop(0, `rgba(${hot},.5)`); core.addColorStop(0.5, `rgba(${mid},.28)`); core.addColorStop(1, `rgba(${mid},0)`);
   g.fillStyle = core; g.fillRect(0, 0, S, S);
 }
 export class Burst {
