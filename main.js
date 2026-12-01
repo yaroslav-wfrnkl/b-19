@@ -1014,7 +1014,7 @@ const Masc = (() => {
   const _a = V(), _b = V(), _c = V(), _q0 = new THREE.Quaternion(), _q1 = new THREE.Quaternion();
   let P1 = null, watchLocal = null, C0 = null, L0 = null, info = null;
   function build() {
-    const m = makeMascot({ R: 0.14, env: ENV });
+    const m = makeMascot({ R: 0.14, env: ENV, noText: /[?&]notext/.test(location.search) });
     st.m = m; scene.add(m.root);
     const R = m.R, yaw = A_M;
     // где часы в итоге (W0) относительно шара: перед шаром, слева от центра, ниже глаз

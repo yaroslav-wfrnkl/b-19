@@ -175,7 +175,7 @@ function handMaterial() {
 }
 
 // ── шар-кнопка: тёмный глянец, по центру ENGINE / START / STOP, металлический ободок ──
-function buttonTexture() {
+function buttonTexture(noText = false) {
   const W = 2048, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
   // лицевая сторона шара (+z) в равнопромежуточной развёртке — u = 0.25
   const cx = W * 0.25, cy = H * 0.5;
@@ -183,6 +183,7 @@ function buttonTexture() {
   const rg = g.createRadialGradient(cx, cy - H * 0.06, 0, cx, cy, H * 0.34);
   rg.addColorStop(0, '#3a3a3c'); rg.addColorStop(0.62, '#141416'); rg.addColorStop(1, '#0b0b0d');
   g.fillStyle = rg; g.fillRect(0, 0, W, H);
+  if (noText) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }   // для экрана блокировки: на шаре — обратный отсчёт поверх
   g.textAlign = 'center'; g.textBaseline = 'middle';
   const F = '-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif';
   const sp = (txt, s) => txt.split('').join(String.fromCharCode(8202).repeat(s));
@@ -192,11 +193,11 @@ function buttonTexture() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
-export function makeMascot({ R = 0.14, env = null } = {}) {
+export function makeMascot({ R = 0.14, env = null, noText = false } = {}) {
   const root = new THREE.Group();                 // система шара: центр шара, x вправо, y вверх, z к зрителю
   const unit = new THREE.Group(); unit.scale.setScalar(R); root.add(unit);
   // шар
-  const ballMat = new THREE.MeshStandardMaterial({ map: buttonTexture(), roughness: 0.28, metalness: 0.15, envMap: env, envMapIntensity: 0.55 });
+  const ballMat = new THREE.MeshStandardMaterial({ map: buttonTexture(noText), roughness: 0.28, metalness: 0.15, envMap: env, envMapIntensity: 0.55 });
   const ball = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64), ballMat); unit.add(ball);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(1.005, 0.018, 12, 128), new THREE.MeshStandardMaterial({ color: 0x5a5a5e, metalness: 1, roughness: 0.3, envMap: env, envMapIntensity: 0.9 }));
   unit.add(ring);

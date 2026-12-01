@@ -278,13 +278,13 @@ const show = id => document.querySelectorAll('.g-screen').forEach(el => el.class
 const TARGET = Q.includes('lockdemo') ? Date.now() + 10000 : new Date(CFG.BIRTHDAY).getTime();
 const pad = n => String(n).padStart(2, '0');
 (function gate() {
-  $('#lockTerm').textContent = `> пользователь: ${CFG.NAME.toUpperCase()}\n> статус: ещё ${CFG.AGE - 1}\n> до ${CFG.AGE} осталось:`;
   $('#stKicker').textContent = '06.12.2026 · 00:00';
   if (CFG.LOCK && !PREVIEW && Date.now() < TARGET) {
-    show('s-lock');
+    // закрыто: маскот держит шар с обратным отсчётом; в 00:00 на шаре появляется ENGINE START
+    Start.lock(true); show('s-start'); Start.play();
     const tickL = () => {
       const d = TARGET - Date.now();
-      if (d <= 0) { clearInterval(iv); haptic('heavy'); show('s-start'); Start.play(); return; }
+      if (d <= 0) { clearInterval(iv); haptic('heavy'); Start.lock(false); return; }
       const sec = Math.floor(d / 1000); $('#count').textContent = `${pad(Math.floor(sec / 86400))}:${pad(Math.floor(sec / 3600) % 24)}:${pad(Math.floor(sec / 60) % 60)}:${pad(sec % 60)}`;
     };
     const iv = setInterval(tickL, 250); tickL();
@@ -337,7 +337,7 @@ const loadEl = $('#load');
   }
 })();
 $('#engine').onclick = () => {
-  if (mode !== 'gate' || !M) return;
+  if (mode !== 'gate' || !M || Start.locked) return;
   haptic('heavy');
   // iOS разрешает запуск видео только из нажатия — «будим» оба элемента
   vids.forEach(v => { const pr = v.play(); if (pr) pr.then(() => v.pause()).catch(() => {}); });

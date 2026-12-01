@@ -16,6 +16,8 @@ export function initStart(name, age) {
   const root = $('#s-start'), img = $('#stImg'), near = $('#stNear'), far = $('#stFar'), shade = $('#stShade'), eyesCv = $('#stEyes');
   const kicker = $('#stKicker'), nameEl = $('#stName'), ageEl = $('#stAge'), bottom = $('#stBottom'), top = $('#stTop'), load = $('#load'), btn = $('#engine'), prog = $('#engineProg');
   const eg = eyesCv.getContext('2d');
+  const imgL = $('#stImgL'), countEl = $('#stCount'), countTxt = $('#count');
+  let locked = false, unlockT = -1;
   root.classList.add('anim');
   // огни: дальние — мелкие и чёткие, медленные; ближние — крупные, мягкие, быстрее (параллакс)
   const dots = (layer, n, rMin, rMax, soft, dMin, dMax) => {
@@ -39,7 +41,8 @@ export function initStart(name, age) {
   const imgP = new Promise(res => { wImg.onload = wImg.onerror = res; });
   wImg.src = 'start/mascot.jpg';
   const metaP = fetch('start/start.json').then(r => r.json()).then(j => { meta = j; }).catch(() => {});
-  const loaded = Promise.all([imgP, metaP]).then(() => { wT = performance.now(); layout(); });
+  const lImg = new Image(); const lImgP = new Promise(res => { lImg.onload = lImg.onerror = res; }); lImg.src = 'start/mascot_lock.jpg';
+  const loaded = Promise.all([imgP, metaP, lImgP]).then(() => { wT = performance.now(); layout(); });
 
   // кадр вписан так же, как видео фильма: cover, а на широких экранах — contain
   let fit = { s: 1, x: 0, y: 0 };
@@ -51,7 +54,9 @@ export function initStart(name, age) {
     eyesCv.width = Math.round(W * dpr); eyesCv.height = Math.round(H * dpr);
     if (meta) {
       const [bx, by, br] = meta.ball, r = br * s;
-      Object.assign(btn.style, { left: `${(fit.x + bx * s - r).toFixed(1)}px`, top: `${(fit.y + by * s - r).toFixed(1)}px`, width: `${(2 * r).toFixed(1)}px`, height: `${(2 * r).toFixed(1)}px` });
+      const box = { left: `${(fit.x + bx * s - r).toFixed(1)}px`, top: `${(fit.y + by * s - r).toFixed(1)}px`, width: `${(2 * r).toFixed(1)}px`, height: `${(2 * r).toFixed(1)}px` };
+      Object.assign(btn.style, box); Object.assign(countEl.style, box);
+      countTxt.style.fontSize = `${(r * 0.19).toFixed(1)}px`; countEl.querySelector('.cd-lbl').style.fontSize = `${Math.max(7, r * 0.062).toFixed(1)}px`;
     }
   }
   addEventListener('resize', layout);
@@ -120,6 +125,10 @@ export function initStart(name, age) {
     }
     const imgTr = launchT >= 0 ? 'none' : `scale(${ws.toFixed(4)})`, imgO = Math.min(1, w * 1.6);
     set(img, imgO, imgTr, wb > 0.05 && launchT < 0 ? `blur(${wb.toFixed(2)}px)` : 'none');
+    // блокировка: шар без надписи + отсчёт поверх; в 00:00 отсчёт гаснет, проступает ENGINE START
+    const lk = locked ? 1 : unlockT < 0 ? 0 : 1 - smooth((now - unlockT) / 900);
+    set(imgL, imgO * lk, imgTr, wb > 0.05 && launchT < 0 ? `blur(${wb.toFixed(2)}px)` : 'none');
+    countEl.style.opacity = (clamp((t - 1.75) / 0.4) * lk).toFixed(3); countEl.style.transform = imgTr;
     eyesCv.style.transform = imgTr; eyesCv.style.opacity = '1'; eyes(now, dt, Math.max(0, tw), imgO);
     set(far, farO, `translate3d(${(bx * 6).toFixed(1)}px,${(by * 5).toFixed(1)}px,0) scale(${farS.toFixed(4)})`);
     set(near, nearO, `translate3d(${(bx * 22).toFixed(1)}px,${(by * 18).toFixed(1)}px,0) scale(${nearS.toFixed(4)})`);
@@ -129,7 +138,7 @@ export function initStart(name, age) {
     flyIn(spans, t, 0.85, 0.07, 0.85);
     blurIn(ageEl, (t - 1.55) / 0.45);
     // кнопка — сам шар в кадре; поверх — кольцо загрузки и пульс «готово»
-    btn.style.opacity = (clamp((t - 1.75) / 0.4) * uiK).toFixed(3);
+    btn.style.opacity = (clamp((t - 1.75) / 0.4) * uiK * (1 - lk)).toFixed(3); btn.style.pointerEvents = lk > 0.5 ? 'none' : '';
     load.style.opacity = clamp((t - 2.0) / 0.3).toFixed(3);
     set(top, uiK, `translate3d(${(bx * 10).toFixed(1)}px,${(by * 8 - 60 * (uiS - 1)).toFixed(1)}px,0) scale(${uiS.toFixed(4)})`, uiB > 0.05 ? `blur(${uiB.toFixed(2)}px)` : 'none');
     set(bottom, uiK, `translate3d(0,${(70 * (uiS - 1)).toFixed(1)}px,0) scale(${uiS.toFixed(4)})`, uiB > 0.05 ? `blur(${uiB.toFixed(2)}px)` : 'none');
@@ -141,5 +150,7 @@ export function initStart(name, age) {
     restart() { t0 = performance.now(); if (wT >= 0) wT = t0; },
     progress(k) { if (prog) prog.style.strokeDashoffset = (100 - 100 * clamp(k)).toFixed(2); },
     launch(cb) { if (launchT < 0) { launchT = performance.now(); onLaunched = cb; } },
+    get locked() { return locked; },
+    lock(on) { if (on === locked) return; locked = on; root.classList.toggle('locked', on); if (!on) unlockT = performance.now(); },
   };
 }

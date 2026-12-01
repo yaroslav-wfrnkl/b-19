@@ -42,7 +42,15 @@ body.movie #gl{display:none}
 .st-l{position:absolute;inset:0;pointer-events:none;will-change:transform,opacity}
 #stEyes{width:100%;height:100%}
 .st-img{background:#000 url(start/mascot.jpg) 50% 50%/cover no-repeat}
+.st-lockimg{background-image:url(start/mascot_lock.jpg)}
 @media (min-aspect-ratio:3/5){.st-img{background-size:contain}}
+/* блокировка: в руках маскота вместо ENGINE START — обратный отсчёт */
+#stCount{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;z-index:3;opacity:0;text-align:center}
+#stCount .cd{font-family:var(--mono);color:#dedede;font-weight:700;letter-spacing:.03em;line-height:1;font-variant-numeric:tabular-nums}
+#stCount .cd-lbl{font-family:var(--mono);color:#8a8a8a;letter-spacing:.16em;margin-top:.9em;white-space:nowrap}
+.lockmsg{display:none;font-size:12px;line-height:1.7;color:var(--dim);text-align:center}
+#s-start.locked .load{display:none}
+#s-start.locked .lockmsg{display:block}
 .bk{position:absolute;border-radius:50%;background:radial-gradient(circle,rgba(255,240,200,.95) 0,rgba(255,205,120,.5) 32%,rgba(255,170,60,0) 70%);mix-blend-mode:screen;opacity:var(--o);animation:bkDrift 12s ease-in-out infinite alternate,bkTw 3s ease-in-out infinite alternate}
 .bk.soft{background:radial-gradient(circle,rgba(255,216,150,.4) 0,rgba(255,190,100,.15) 45%,rgba(255,170,60,0) 70%)}
 @keyframes bkDrift{from{transform:translate3d(0,0,0)}to{transform:translate3d(var(--dx),var(--dy),0)}}
@@ -148,7 +156,7 @@ window.CFG = {
   NAME: 'Андрей',                                // имя друга
   AGE: 19,
   BIRTHDAY: '2026-12-06T00:00:00+03:00',         // сайт откроется в 00:00 по МСК
-  LOCK: false,                                   // ⚠️ для проверки выключено — перед отправкой true
+  LOCK: true,                                    // сайт закрыт до 06.12 00:00 (для проверки: ?preview — без блокировки, ?lockdemo — отсчёт 10 секунд)
   BALANCE: 219006.12,                            // 1.19 BTC + 19 ETH + 39 000 USDT
   WALLET: 'VAULT·19',
   NOTIFY_TITLE: 'Входящий перевод +$19 000',
@@ -170,20 +178,15 @@ window.CFG = {
 <canvas id="gl"></canvas>
 
 <div id="gate">
-  <div class="g-screen" id="s-lock">
-    <div class="tag">● ДОСТУП ЗАПРЕЩЁН</div>
-    <pre class="term" id="lockTerm"></pre>
-    <div class="count" id="count">00:00:00:00</div>
-    <div class="count-lbl">ДНИ · ЧАСЫ · МИН · СЕК</div>
-    <p class="lock-msg">Подарок откроется 6 декабря в 00:00.<br>Двигатель уже прогревается.</p>
-  </div>
   <div class="g-screen" id="s-start">
     <div class="st-l st-img" id="stImg"></div>
+    <div class="st-l st-img st-lockimg" id="stImgL"></div>
     <div class="st-l" id="stFar"></div>
     <div class="st-l" id="stNear"></div>
     <div class="st-l st-shade" id="stShade"></div>
     <canvas class="st-l" id="stEyes"></canvas>
     <button id="engine" disabled aria-label="ENGINE START"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="49"/><circle id="engineProg" cx="50" cy="50" r="49" pathLength="100"/></svg></button>
+    <div id="stCount"><div class="cd" id="count">00:00:00:00</div><div class="cd-lbl">ДНИ · ЧАСЫ · МИН · СЕК</div></div>
     <div class="st-top" id="stTop">
       <div class="st-kicker" id="stKicker">06.12 · 00:00</div>
       <h1 class="st-name" id="stName"></h1>
@@ -191,6 +194,7 @@ window.CFG = {
     </div>
     <div class="st-bottom" id="stBottom">
       <div class="load" id="load">ЗАГРУЗКА 0%</div>
+      <div class="lockmsg" id="lockMsg">Подарок откроется 6 декабря в 00:00.<br>Двигатель уже прогревается.</div>
     </div>
   </div>
 </div>
