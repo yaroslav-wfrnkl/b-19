@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<base href="../">
+<meta charset="utf-8">
+<link rel="preload" as="image" href="start/mascot.jpg" fetchpriority="high">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="robots" content="noindex">
+<title>19</title>
+<style>
+:root{
+  --fg:#efefef;--dim:#7a7a7a;--gold:#e9c46a;--gold2:#fff1c2;--neon:#ff2d55;--cyan:#3de1ff;
+  --mono:ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono","DejaVu Sans Mono",monospace;
+  --sans:"Helvetica Neue",Helvetica,Arial,"Roboto","DejaVu Sans",sans-serif;
+  --top:calc(env(safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px) + var(--tg-safe-area-inset-top,0px));
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#000;color:var(--fg);font-family:var(--sans);-webkit-font-smoothing:antialiased;overflow:hidden;height:100%;overscroll-behavior:none;touch-action:none;-webkit-tap-highlight-color:transparent}
+body.locked{overflow:hidden;height:100svh}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+#gl{position:fixed;inset:0;width:100vw;height:100svh;display:block;z-index:0;touch-action:pan-y}
+body.movie #gl{display:none}
+#mv video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000;pointer-events:none;z-index:0}
+@media (min-aspect-ratio:3/5){#mv video{object-fit:contain}}
+.ov{position:fixed;left:0;right:0;z-index:5;pointer-events:none;opacity:0;padding:0 22px}
+
+/* ── вход ── */
+#gate{position:fixed;inset:0;z-index:50;background:#000;display:flex;align-items:center;justify-content:center;flex-direction:column;transition:opacity 1.2s ease}
+#gate.gone{opacity:0;pointer-events:none}
+.g-screen{display:none;width:min(88vw,560px);text-align:left}
+.g-screen.on{display:block;animation:pop .5s ease both}
+@keyframes pop{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.tag{font-family:var(--mono);font-size:12px;letter-spacing:.2em;color:var(--neon);margin-bottom:18px}
+.term{font-family:var(--mono);white-space:pre-wrap;font-size:clamp(13px,3.6vw,15px);line-height:1.7;color:#cfcfcf}
+.count{font-family:var(--mono);font-size:clamp(40px,13vw,110px);font-weight:800;letter-spacing:-.04em;margin:16px 0 6px;font-variant-numeric:tabular-nums}
+.count-lbl{font-family:var(--mono);font-size:11px;letter-spacing:.3em;color:var(--dim)}
+.lock-msg{margin-top:28px;font-size:14px;line-height:1.7;color:var(--dim)}
+#s-start{text-align:center}
+/* стартовый экран: кадр фильма + огни на двух глубинах + надписи */
+#s-start{position:fixed;inset:0;width:auto;overflow:hidden}
+#s-start.on{animation:none}
+.st-l{position:absolute;inset:0;pointer-events:none;will-change:transform,opacity}
+#stEyes{width:100%;height:100%}
+.st-img{background:#000 url(start/mascot.jpg) 50% 50%/cover no-repeat}
+.st-lockimg{background-image:url(start/mascot_lock.jpg)}
+@media (min-aspect-ratio:3/5){.st-img{background-size:contain}}
+/* блокировка: в руках маскота вместо ENGINE START — обратный отсчёт */
+#stCount{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;pointer-events:none;z-index:3;opacity:0;text-align:center}
+#stCount .cd{font-family:var(--mono);color:#dedede;font-weight:700;letter-spacing:.03em;line-height:1;font-variant-numeric:tabular-nums}
+#stCount .cd-lbl{font-family:var(--mono);color:#8a8a8a;letter-spacing:.16em;margin-top:.9em;white-space:nowrap}
+.lockmsg{display:none;font-size:12px;line-height:1.7;color:var(--dim);text-align:center}
+#s-start.locked .load{display:none}
+#s-start.locked .lockmsg{display:block}
+.bk{position:absolute;border-radius:50%;background:radial-gradient(circle,rgba(255,240,200,.95) 0,rgba(255,205,120,.5) 32%,rgba(255,170,60,0) 70%);mix-blend-mode:screen;opacity:var(--o);animation:bkDrift 12s ease-in-out infinite alternate,bkTw 3s ease-in-out infinite alternate}
+.bk.soft{background:radial-gradient(circle,rgba(255,216,150,.4) 0,rgba(255,190,100,.15) 45%,rgba(255,170,60,0) 70%)}
+@keyframes bkDrift{from{transform:translate3d(0,0,0)}to{transform:translate3d(var(--dx),var(--dy),0)}}
+@keyframes bkTw{from{opacity:calc(var(--o) * .4)}to{opacity:var(--o)}}
+.st-shade{background:linear-gradient(180deg,rgba(0,0,0,.9) 0,rgba(0,0,0,.62) 17%,rgba(0,0,0,0) 34%,rgba(0,0,0,0) 66%,rgba(0,0,0,.55) 80%,rgba(0,0,0,.85) 100%)}
+.st-top{position:absolute;left:0;right:0;top:calc(4.5svh + env(safe-area-inset-top));padding:0 16px;will-change:transform,opacity}
+#s-start .st-kicker{margin:0 0 12px}
+.st-name{font-size:clamp(46px,15vw,104px);font-weight:900;letter-spacing:-.05em;line-height:.92;margin:0;perspective:700px;text-shadow:0 8px 34px rgba(0,0,0,.75)}
+.st-name .fl{display:inline-block;will-change:transform,opacity}
+.st-age{margin-top:10px;font-size:clamp(14px,4.2vw,19px);font-weight:600;letter-spacing:.3em;color:var(--gold2);text-transform:uppercase;text-shadow:0 2px 14px rgba(0,0,0,.8)}
+.st-bottom{position:absolute;left:0;right:0;bottom:calc(4svh + env(safe-area-inset-bottom));will-change:transform,opacity}
+#s-start #engine{position:absolute;left:calc(50% - 64px);top:52%;width:128px;height:128px;margin:0;padding:0;border:0;background:none;box-shadow:none;z-index:3;-webkit-tap-highlight-color:transparent;will-change:opacity}
+#s-start #engine:active{transform:scale(.97)}
+#s-start #engine::after{border-color:#b388ff}
+#s-start #engine svg{position:absolute;left:-5px;top:-5px;width:calc(100% + 10px);height:calc(100% + 10px);transform:rotate(-90deg);pointer-events:none}
+#engine .trk{fill:none;stroke:rgba(255,255,255,.07);stroke-width:.8;transition:opacity .6s}
+#engineProg{fill:none;stroke:var(--gold);stroke-width:1;stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset .3s,opacity .6s}
+#engine.ready .trk,#engine.ready #engineProg{opacity:0}
+#s-start .load{margin-top:22px}
+#s-start.anim .st-kicker,#s-start.anim .st-age,#s-start.anim #engine,#s-start.anim .load,#s-start.anim .st-l{opacity:0}
+#s-start.anim .st-name .fl{opacity:0}
+#mv{position:fixed;inset:0;z-index:0;transform-origin:50% 50%;will-change:transform}
+.st-kicker{font-family:var(--mono);font-size:12px;letter-spacing:.3em;color:var(--dim);margin-bottom:34px}
+#engine{width:168px;height:168px;border-radius:50%;margin:0 auto;position:relative;
+  background:radial-gradient(circle at 50% 38%,#3a3a3a,#111 62%);box-shadow:0 0 0 6px #1a1a1a,0 0 0 8px #444,0 18px 40px rgba(0,0,0,.8),inset 0 2px 6px rgba(255,255,255,.15);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:var(--sans);font-weight:700;letter-spacing:.14em;font-size:15px;line-height:1.35;color:#ddd;transition:transform .15s}
+#engine:active{transform:scale(.96)}
+#engine small{font-size:10px;letter-spacing:.25em;color:#888;font-weight:600}
+#engine::after{content:"";position:absolute;inset:-14px;border-radius:50%;border:2px solid var(--neon);opacity:.0;animation:ring 2s ease-out infinite}
+#engine.ready::after{opacity:1}
+@keyframes ring{0%{transform:scale(.92);opacity:.9}100%{transform:scale(1.18);opacity:0}}
+#engine[disabled]{opacity:.45}
+.load{margin-top:34px;font-family:var(--mono);font-size:12px;letter-spacing:.2em;color:var(--dim);min-height:1.4em}
+.hint-snd{margin-top:10px;font-family:var(--mono);font-size:11px;color:#444}
+
+/* ── надписи по сюжету ── */
+#o-hero{top:calc(var(--top) + 6svh)}
+#o-hero .k{font-family:var(--mono);font-size:12px;letter-spacing:.3em;color:var(--dim)}
+#o-hero .n{font-size:clamp(84px,30vw,220px);font-weight:900;letter-spacing:-.06em;line-height:.85;margin-top:8px;color:transparent;-webkit-text-stroke:1.5px rgba(255,255,255,.85)}
+#o-hero .nm{font-size:clamp(18px,5vw,28px);font-weight:300;letter-spacing:.18em;text-transform:uppercase;margin-top:12px}
+#o-scroll{bottom:calc(22px + env(safe-area-inset-bottom,0px));text-align:center;font-family:var(--mono);font-size:11px;letter-spacing:.32em;color:var(--dim)}
+.sub{bottom:calc(14svh + env(safe-area-inset-bottom,0px));text-align:center;font-size:clamp(18px,5.4vw,28px);font-weight:400;letter-spacing:.02em;line-height:1.35;text-shadow:0 0 6px #000,0 2px 18px #000,0 0 40px rgba(0,0,0,.9)}
+#o-slogan{top:26%;transform:translateY(-50%);text-align:center;padding:26px 18px;background:radial-gradient(ellipse at center,rgba(0,0,0,.72) 0%,rgba(0,0,0,.45) 55%,rgba(0,0,0,0) 75%)}
+#o-slogan .l1,#o-slogan .l2{font-size:clamp(21px,5.9vw,40px);font-weight:300;letter-spacing:.01em;text-shadow:0 2px 20px #000}
+#o-slogan .l2{margin-top:2px}
+#o-slogan .l3{perspective:700px;margin-top:6px;font-size:clamp(44px,14vw,92px);font-weight:900;letter-spacing:-.03em;line-height:1.05;
+  filter:drop-shadow(0 0 20px rgba(255,200,90,.6)) drop-shadow(0 4px 24px rgba(0,0,0,.9))}
+#o-slogan .l3 .fl{background-image:linear-gradient(105deg,rgba(255,255,255,0) 44%,rgba(255,252,235,.95) 50%,rgba(255,255,255,0) 56%),linear-gradient(180deg,#fff7d6 0%,#f3cf6b 45%,#b8862b 100%);
+  background-repeat:no-repeat;background-size:0 0,100% 100%;-webkit-background-clip:text;background-clip:text;color:transparent}
+#o-slogan .w,#o-slogan .fl{display:inline-block;opacity:0;will-change:transform,opacity}
+#o-slogan .fin{display:inline-block;white-space:nowrap}
+.burst{position:absolute;left:50%;top:50%;width:min(150vw,900px);height:auto;aspect-ratio:1;transform:translate(-50%,-50%) scale(0);opacity:0;pointer-events:none}
+.b-slogan{top:74%;z-index:-1}
+#fx{position:fixed;inset:0;z-index:22;pointer-events:none;overflow:hidden;mix-blend-mode:screen}
+.b-fixed{width:min(175vw,1250px)}
+.b-final{top:calc(16svh + 68px);z-index:0}
+#final>*:not(.burst){position:relative;z-index:1}
+#final h1{perspective:700px}
+#final h1 .fl{display:inline-block;will-change:transform,opacity}
+body.render #gate,body.render .ov,body.render #final,body.render #fps,body.render #blow,body.render #skip{display:none!important}
+body.render #flash{animation:none!important}
+#o-slogan span.c{display:inline-block;opacity:0;transform:translateY(.4em) scale(1.2);filter:blur(8px);transition:opacity .5s,transform .5s,filter .5s}
+#o-slogan span.c.in{opacity:1;transform:none;filter:none}
+
+/* ── финал ── */
+#final{position:fixed;inset:0;overflow:hidden;visibility:hidden;transform:translate3d(0,100%,0);will-change:transform;z-index:6;padding:16svh 24px 10svh;text-align:center;background:linear-gradient(180deg,rgba(0,0,0,0),rgba(0,0,0,.55) 18%,rgba(0,0,0,.62))}
+#final .k{font-family:var(--mono);font-size:12px;letter-spacing:.3em;color:var(--dim)}
+#final h1{font-size:clamp(46px,15vw,120px);font-weight:900;letter-spacing:-.05em;line-height:.9;margin:16px 0 8px}
+#final .age{font-size:clamp(16px,4.6vw,22px);letter-spacing:.24em;color:var(--gold);text-transform:uppercase}
+#final .txt{max-width:560px;margin:34px auto 0;font-size:clamp(16px,4.4vw,19px);line-height:1.65;font-weight:300;white-space:pre-line;min-height:6em}
+#final .sign{margin-top:28px;font-family:var(--mono);font-size:13px;color:var(--dim)}
+#final .again{margin-top:46px;font-family:var(--mono);font-size:13px;letter-spacing:.14em;padding:14px 18px;border:1px solid #444;color:#ddd;pointer-events:auto}
+.pen-wrap{margin:54px auto 0;max-width:460px;padding:26px 20px;border:1px solid #2a2a2a;background:rgba(0,0,0,.55)}
+.pen-q{font-size:clamp(20px,5.6vw,28px);font-weight:300;font-style:italic;margin-bottom:18px}
+.pen{pointer-events:auto;font-family:var(--mono);font-size:14px;letter-spacing:.14em;padding:14px 22px;border:1.5px solid var(--gold);color:var(--gold)}
+.pen.done{background:var(--gold);color:#000}
+.pen-res{margin-top:16px;font-size:15px;color:#ddd;opacity:0;transition:opacity .8s;min-height:1.4em}
+#credits{margin-top:60px;font-family:var(--mono);font-size:10px;line-height:1.7;color:#3d3d3d}
+#credits a{color:#555}
+
+#o-hero,#o-date,[id^=o-sub]{display:none!important}
+#o-scroll .chev{display:block;width:16px;height:16px;margin:-6px auto 0;border-right:2px solid rgba(255,255,255,.75);border-bottom:2px solid rgba(255,255,255,.75);transform:rotate(45deg)}
+#o-date{top:50%;transform:translateY(-50%);text-align:center}
+#o-date .d{font-size:clamp(26px,7.5vw,48px);font-weight:200;letter-spacing:.32em;color:#f3dca2;text-shadow:0 0 24px rgba(240,190,90,.45)}
+#o-date .t{margin-top:6px;font-size:clamp(54px,17vw,120px);font-weight:800;letter-spacing:-.02em;color:#fff;text-shadow:0 0 30px rgba(255,220,150,.35)}
+#skip{position:fixed;z-index:40;right:16px;bottom:calc(18px + env(safe-area-inset-bottom,0px));font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:#999;opacity:0;transition:opacity .4s}
+#flash{position:fixed;inset:0;z-index:30;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 55%,rgba(255,214,120,.55),rgba(255,180,60,.12) 45%,rgba(0,0,0,0) 70%)}
+#flash.go{animation:flash 1s ease-out}
+@keyframes flash{0%{opacity:0}12%{opacity:1}100%{opacity:0}}
+#o-hero .n{display:none}
+#o-hero .nm{font-size:clamp(30px,9vw,60px);font-weight:800;letter-spacing:.06em;margin-top:10px}
+#veil{position:fixed;inset:0;z-index:20;background:#020805;opacity:0;pointer-events:none}
+#glare{position:fixed;inset:0;z-index:21;pointer-events:none;opacity:0;background:radial-gradient(circle at 50% 50%,rgba(255,252,244,1) 0%,rgba(255,246,228,.96) 28%,rgba(255,236,206,.55) 55%,rgba(255,226,190,.12) 80%,rgba(0,0,0,0) 100%)}
+#blow{position:fixed;z-index:35;left:50%;bottom:calc(28px + env(safe-area-inset-bottom,0px));width:66px;height:66px;margin-left:-33px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(255,190,90,.16);border:1px solid rgba(255,210,140,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);opacity:0;transform:scale(.7);pointer-events:none;transition:opacity .4s,transform .4s}
+#blow.on{opacity:1;transform:scale(1);pointer-events:auto;animation:blowp 1.6s ease-in-out infinite}
+#blow.listen{background:rgba(255,120,60,.3);border-color:#ffb070}
+@keyframes blowp{0%,100%{box-shadow:0 0 0 0 rgba(255,190,90,.45)}50%{box-shadow:0 0 0 14px rgba(255,190,90,0)}}
+#fps{position:fixed;z-index:99;left:6px;bottom:6px;font:10px var(--mono);color:#0f0;display:none}
+</style>
+<script>
+/* ════════════ НАСТРОЙКИ ════════════ */
+window.CFG = {
+  NAME: 'Андрей',                                // имя друга
+  AGE: 19,
+  BIRTHDAY: '2026-12-06T00:00:00+03:00',         // сайт откроется в 00:00 по МСК
+  LOCK: false,   // копия для проверки: всегда открыто (основная страница закрыта до 06.12)                                    // сайт закрыт до 06.12 00:00 (для проверки: ?preview — без блокировки, ?lockdemo — отсчёт 10 секунд)
+  BALANCE: 219006.12,                            // 1.19 BTC + 19 ETH + 39 000 USDT
+  WALLET: 'VAULT·19',
+  NOTIFY_TITLE: 'Входящий перевод +$19 000',
+  SLOGAN_1: 'Пусть всем повезёт в любви,',
+  SLOGAN_2: 'а нам —',
+  SLOGAN_3: 'в деньгах.',                        // выделено крупным золотом
+  SUBS: ['Мечты должны быть громкими.', 'Садись. Сегодня ты за рулём.', 'А теперь — главное.',
+         'В 19 лет я ещё не заработал 49 миллионов.', 'Но год только начался.'],
+  PEN_RESULT: 'Сделка закрыта. Ты прирождённый продавец.',
+  GREETING: 'Андрюха, с днём рождения!\n\n19 — возраст, когда всё только начинается. Пусть деньги приходят сами, Порше ждёт у подъезда, а рядом всегда будут свои люди.',
+  SIGN: '— JL studio',
+  CAR: { url: 'models/porsche.glb', lo: 'models/porsche_lo.glb', yaw: 0 },
+  CREDITS: '3D-модель автомобиля: <a href="https://sketchfab.com/3d-models/porsche-911-gt3-satin-black-4b7c65bfd3bd4eacb14183cfbcb07565" target="_blank" rel="noopener">«Porsche 911 GT3 – Satin Black»</a> — SABLE (huzaifainnovator), лицензия <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (детали объединены, геометрия упрощена).<br>3D-модель часов: <a href="https://sketchfab.com/3d-models/rolex-datejust-9ad3e4c91e91405d9fc526c8ef496d0e" target="_blank" rel="noopener">«Rolex Datejust»</a> — Yevhen Artamonov, лицензия <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (перекрашена в золото, анимированы стрелки и дата).<br>Сайт некоммерческий, сделан в подарок. Кошелёк и купюры вымышленные.',
+};
+</script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/addons/"}}</script>
+</head>
+<body class="locked">
+<canvas id="gl"></canvas>
+
+<div id="gate">
+  <div class="g-screen" id="s-start">
+    <div class="st-l st-img" id="stImg"></div>
+    <div class="st-l st-img st-lockimg" id="stImgL"></div>
+    <div class="st-l" id="stFar"></div>
+    <div class="st-l" id="stNear"></div>
+    <div class="st-l st-shade" id="stShade"></div>
+    <canvas class="st-l" id="stEyes"></canvas>
+    <button id="engine" disabled aria-label="ENGINE START"><svg viewBox="0 0 100 100"><circle class="trk" cx="50" cy="50" r="49"/><circle id="engineProg" cx="50" cy="50" r="49" pathLength="100"/></svg></button>
+    <div id="stCount"><div class="cd" id="count">00:00:00:00</div><div class="cd-lbl">ДНИ · ЧАСЫ · МИН · СЕК</div></div>
+    <div class="st-top" id="stTop">
+      <div class="st-kicker" id="stKicker">06.12 · 00:00</div>
+      <h1 class="st-name" id="stName"></h1>
+      <div class="st-age" id="stAge"></div>
+    </div>
+    <div class="st-bottom" id="stBottom">
+      <div class="load" id="load">ЗАГРУЗКА 0%</div>
+      <div class="lockmsg" id="lockMsg">Подарок откроется 6 декабря в 00:00.<br>Двигатель уже прогревается.</div>
+    </div>
+  </div>
+</div>
+
+<div class="ov" id="o-hero"><div class="k">06.12.2026</div><div class="n" id="heroAge">19</div><div class="nm" id="heroName"></div></div>
+<div class="ov" id="o-scroll"><span class="chev"></span><span class="chev"></span></div>
+<div class="ov" id="o-date"><div class="d">06.12.2026</div><div class="t">00:00</div></div>
+<button id="skip">пропустить ›</button>
+<div id="flash"></div>
+<div id="veil"></div>
+<div id="glare"></div>
+<button id="blow" aria-label="Задуть свечи"><svg viewBox="0 0 48 48" width="30" height="30" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><rect x="17" y="6" width="12" height="20" rx="6"/><path d="M11 22a12 12 0 0 0 24 0M23 34v6M17 40h12"/><path d="M38 14c3 0 5 2 5 4s-2 3-4 3M37 25c4 0 7 1.5 7 4s-2 3.5-4 3.5" stroke-opacity=".7"/></svg></button>
+<div class="ov sub" id="o-sub0"></div>
+<div class="ov sub" id="o-sub1"></div>
+<div class="ov" id="o-slogan"><div class="l1" id="sl1"></div><div class="l2" id="sl2"></div><div class="l3" id="sl3"></div></div>
+<div class="ov sub" id="o-sub2"></div>
+<div class="ov sub" id="o-sub3"></div>
+<div class="ov sub" id="o-sub4"></div>
+
+<section id="final">
+  <div class="k">06.12.2026</div>
+  <h1 id="fName"></h1>
+  <div class="age" id="fAge"></div>
+  <div class="txt" id="fTxt"></div>
+  <div class="sign" id="fSign"></div>
+  <div id="credits"></div>
+</section>
+<div id="fps"></div>
+
+<script type="module">
+/* по умолчанию — «запечённый» фильм (видео); ?live — живое 3D, ?render — режим запекания кадров */
+const q = location.search.toLowerCase();
+import(/[?&](live|render)/.test(q) ? './main.js' : './player.js');
+</script>
+</body>
+</html>
