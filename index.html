@@ -121,6 +121,18 @@ body.render #flash{animation:none!important}
 #final h1{font-size:clamp(46px,15vw,120px);font-weight:900;letter-spacing:-.05em;line-height:.9;margin:16px 0 8px}
 #final .age{font-size:clamp(16px,4.6vw,22px);letter-spacing:.24em;color:var(--gold);text-transform:uppercase}
 #final .txt{max-width:560px;margin:34px auto 0;font-size:clamp(16px,4.4vw,19px);line-height:1.65;font-weight:300;white-space:pre-line;min-height:6em}
+/* фото в конце: золотая рамка, «проявляется» после поздравления */
+#finIn{will-change:transform;transition:transform 1.2s cubic-bezier(.65,0,.35,1)}
+#final .txt{transition:margin .6s}
+#fPhoto{margin:30px auto 0;max-width:min(86vw,440px);opacity:0;transform:translateY(46px) rotate(-7deg) scale(.9);transition:opacity 1s ease .15s,transform 1.6s cubic-bezier(.2,.9,.25,1.12) .15s}
+#fPhoto .fr{padding:7px;border-radius:6px;background:linear-gradient(135deg,#fff3c4 0%,#d9a93e 22%,#8a6418 48%,#f3cf6b 70%,#a77a22 100%);
+  box-shadow:0 22px 60px rgba(0,0,0,.85),0 0 46px rgba(243,207,107,.22)}
+#fPhoto img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:3px;background:#111;filter:grayscale(1) sepia(.35) brightness(.35) blur(2.5px);transition:filter 2.4s ease .5s}
+#fPhoto figcaption{margin-top:16px;font-size:clamp(15px,4.2vw,18px);font-weight:300;font-style:italic;color:#f1e6c8;opacity:0;transform:translateY(8px);transition:opacity .9s ease 1.6s,transform .9s ease 1.6s}
+#final.photo #fPhoto{opacity:1;transform:none}
+#final.photo #fPhoto .fr{transform:rotate(-2deg)}
+#final.photo #fPhoto img{filter:none}
+#final.photo #fPhoto figcaption{opacity:1;transform:none}
 #final .sign{margin-top:28px;font-family:var(--mono);font-size:13px;color:var(--dim)}
 #final .again{margin-top:46px;font-family:var(--mono);font-size:13px;letter-spacing:.14em;padding:14px 18px;border:1px solid #444;color:#ddd;pointer-events:auto}
 .pen-wrap{margin:54px auto 0;max-width:460px;padding:26px 20px;border:1px solid #2a2a2a;background:rgba(0,0,0,.55)}
@@ -168,6 +180,8 @@ window.CFG = {
   PEN_RESULT: 'Сделка закрыта. Ты прирождённый продавец.',
   GREETING: 'Андрюха, с днём рождения!\n\n19 — возраст, когда всё только начинается. Пусть деньги приходят сами, Порше ждёт у подъезда, а рядом всегда будут свои люди.',
   SIGN: '— JL studio',
+  PHOTO: 'start/friends.jpg',
+  PHOTO_CAP: 'Чтобы помнил, с чего всё начиналось.',
   CAR: { url: 'models/porsche.glb', lo: 'models/porsche_lo.glb', yaw: 0 },
   CREDITS: '3D-модель автомобиля: <a href="https://sketchfab.com/3d-models/porsche-911-gt3-satin-black-4b7c65bfd3bd4eacb14183cfbcb07565" target="_blank" rel="noopener">«Porsche 911 GT3 – Satin Black»</a> — SABLE (huzaifainnovator), лицензия <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (детали объединены, геометрия упрощена).<br>3D-модель часов: <a href="https://sketchfab.com/3d-models/rolex-datejust-9ad3e4c91e91405d9fc526c8ef496d0e" target="_blank" rel="noopener">«Rolex Datejust»</a> — Yevhen Artamonov, лицензия <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> (перекрашена в золото, анимированы стрелки и дата).<br>Сайт некоммерческий, сделан в подарок. Кошелёк и купюры вымышленные.',
 };
@@ -215,12 +229,15 @@ window.CFG = {
 <div class="ov sub" id="o-sub4"></div>
 
 <section id="final">
+ <div id="finIn">
   <div class="k">06.12.2026</div>
   <h1 id="fName"></h1>
   <div class="age" id="fAge"></div>
   <div class="txt" id="fTxt"></div>
+  <figure id="fPhoto"><div class="fr"><img id="fImg" alt="" decoding="async"></div><figcaption id="fCap"></figcaption></figure>
   <div class="sign" id="fSign"></div>
   <div id="credits"></div>
+ </div>
 </section>
 <div id="fps"></div>
 

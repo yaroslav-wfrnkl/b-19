@@ -104,6 +104,19 @@ const Slogan = makeSlogan(O.slogan, CFG.SLOGAN_1, CFG.SLOGAN_2, CFG.SLOGAN_3, nu
 $('#fName').dataset.text = CFG.NAME; $('#fAge').textContent = `${CFG.AGE} лет`;
 const Final = makeFinal($('#final'), $('#fName'), [$('#final .k'), $('#fAge')], () => haptic('heavy'));
 $('#fSign').textContent = CFG.SIGN; $('#credits').innerHTML = CFG.CREDITS;
+$('#fCap').textContent = CFG.PHOTO_CAP || '';
+if (!CFG.PHOTO) $('#fPhoto').remove();
+// фото в конце: после поздравления содержимое финала плавно поднимается, фото «проявляется» в рамке
+function showPhoto() {
+  const fin = $('#final'), inner = $('#finIn');
+  if (!CFG.PHOTO || fin.classList.contains('photo')) return;
+  fin.classList.add('photo');
+  requestAnimationFrame(() => {
+    const sg = $('#fSign');   // поднимаем ровно настолько, чтобы фото, подпись под ним и «— JL studio» были видны целиком
+    const over = sg.offsetTop + sg.offsetHeight - (fin.clientHeight - parseFloat(getComputedStyle(fin).paddingTop) - 28);
+    inner.style.transform = `translate3d(0, ${(-Math.max(0, over)).toFixed(0)}px, 0)`;
+  });
+}
 const vis = (el, kk, dy = 10) => { el.style.opacity = kk.toFixed(3); el.style.transform = `translateY(${((1 - kk) * dy).toFixed(1)}px)` + (el === O.slogan ? ' translateY(-50%)' : ''); };
 const finEl = $('#final'), skipEl = $('#skip'), blowEl = $('#blow'), dbgEl = $('#fps');
 if (DEBUG) dbgEl.style.display = 'block';
@@ -205,7 +218,7 @@ function tick(now) {
   if (Final.t >= 1.5 && !typed) {
     typed = true; haptic('success');
     const el = $('#fTxt'), txt = CFG.GREETING; let i = 0;
-    (function step() { el.textContent = txt.slice(0, ++i); if (i < txt.length) setTimeout(step, txt[i - 1] === '\n' ? 260 : 26); })();
+    (function step() { el.textContent = txt.slice(0, ++i); if (i < txt.length) setTimeout(step, txt[i - 1] === '\n' ? 260 : 26); else setTimeout(showPhoto, 900); })();
   }
 
   if (mode === 'loop' && tgt > 0) {
@@ -331,6 +344,7 @@ const loadEl = $('#load');
     })));
     act.currentTime = fileT(F0);
     loadEl.textContent = 'ГОТОВО';
+    if (CFG.PHOTO) setTimeout(() => { $('#fImg').src = CFG.PHOTO; }, 1500);
     const b = $('#engine'); b.disabled = false; b.classList.add('ready');
   } catch (e) {
     console.error(e); loadEl.textContent = 'ОТКРЫВАЮ 3D-ВЕРСИЮ…'; setTimeout(live, 900);
